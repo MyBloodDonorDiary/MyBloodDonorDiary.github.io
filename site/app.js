@@ -196,6 +196,40 @@ var Core = (function () {
     return steps[Math.min(fails - 5, steps.length - 1)] * 1000;
   }
 
+  /* ---------- calendar file (.ics, RFC 5545) for iPhone/Mac Calendar and others ---------- */
+  function icsEsc(t) { return String(t || "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n"); }
+  function icsFold(line) {   // lines longer than 75 octets are folded; never split a UTF-8 character
+    var enc = new TextEncoder(), out = [], cur = "", n = 0, limit = 75;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i], cp = line.codePointAt(i);
+      if (cp > 0xffff) { ch = line.slice(i, i + 2); i++; }
+      var b = enc.encode(ch).length;
+      if (n + b > limit) { out.push(cur); cur = " "; n = 1; limit = 75; }
+      cur += ch; n += b;
+    }
+    out.push(cur);
+    return out.join("\r\n");
+  }
+  // o: { title, date: "YYYY-MM-DD", time: "HH:MM" (optional, Korea time), details, alarms: ["-P1D", "PT9H", ...], uid, now: Date }
+  function icsEvent(o) {
+    var d = String(o.date).replace(/-/g, ""), now = o.now || new Date();
+    function utc(x) { return x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""); }
+    var L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MyBloodDonorDiary//KO", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+             "BEGIN:VEVENT", "UID:" + (o.uid || ("bd-" + d + "-" + Math.random().toString(36).slice(2, 10))) + "@myblooddonordiary.github.io", "DTSTAMP:" + utc(now)];
+    if (o.time && /^\d{2}:\d{2}$/.test(o.time)) {
+      var st = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +o.time.slice(0, 2) - 9, +o.time.slice(3, 5)));   // Korea has no DST: UTC+9
+      L.push("DTSTART:" + utc(st), "DTEND:" + utc(new Date(st.getTime() + 3600000)));
+    } else {
+      L.push("DTSTART;VALUE=DATE:" + d, "DTEND;VALUE=DATE:" + addDays(o.date, 1).replace(/-/g, ""));
+    }
+    L.push("SUMMARY:" + icsEsc(o.title));
+    if (o.details) L.push("DESCRIPTION:" + icsEsc(o.details));
+    L.push("TRANSP:" + (o.time ? "OPAQUE" : "TRANSPARENT"));
+    (o.alarms || []).forEach(function (tr) { L.push("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(o.title), "TRIGGER:" + tr, "END:VALARM"); });
+    L.push("END:VEVENT", "END:VCALENDAR");
+    return L.map(icsFold).join("\r\n") + "\r\n";
+  }
+
   /* ---------- dates ---------- */
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
   function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
@@ -639,7 +673,7 @@ var Core = (function () {
     seal: seal, open: open, sealJSON: sealJSON, openJSON: openJSON, importDataKey: importDataKey,
     newRecoveryCode: newRecoveryCode, codeLooksValid: codeLooksValid,
     wrapWith: wrapWith, unwrapWith: unwrapWith, makeLocalWrap: makeLocalWrap, openLocalWrap: openLocalWrap,
-    deviceSeal: deviceSeal, deviceOpen: deviceOpen, lockoutMs: lockoutMs,
+    deviceSeal: deviceSeal, deviceOpen: deviceOpen, lockoutMs: lockoutMs, icsEvent: icsEvent,
     pad: pad, ymd: ymd, parseYmd: parseYmd, addDays: addDays, diffDays: diffDays, isYmd: isYmd,
     TYPES: TYPES, waitDays: waitDays, donations: donations, nextEligible: nextEligible,
     LABS: LABS, VITALS: VITALS, rangeFor: rangeFor, judge: judge,
@@ -1294,7 +1328,7 @@ var Store = (function () {
     if (existing && existing.wrapR) { C.wipe(raw); screenConnect(); return; }
     if (existing) { C.wipe(raw); screenOffline("서버에 알 수 없는 형식의 금고가 있어 새로 만들지 않았습니다. 앱을 새로고침해 최신 버전으로 열어 주세요."); return; }
     var local = {
-      v: 2, q: ctx.q, nick: ctx.nick || "",
+      v: 2, q: ctx.q, nick: ctx.nick || "", newsSeen: latestNews(),
       wrapP: await C.makeLocalWrap(dk, ctx.pin, raw, "pin"),
       wrapQ: await C.makeLocalWrap(dk, ctx.a, raw, "answer"),
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
@@ -1355,7 +1389,7 @@ var Store = (function () {
     clearTimeout(pending.timer); pending.raw = null; pending.back = null;
     var dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     var local = {
-      v: 2, q: ctx.q, nick: ctx.nick || "",
+      v: 2, q: ctx.q, nick: ctx.nick || "", newsSeen: latestNews(),
       wrapP: await C.makeLocalWrap(dk, ctx.pin, raw, "pin"),
       wrapQ: await C.makeLocalWrap(dk, ctx.a, raw, "answer"),
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
@@ -1369,6 +1403,38 @@ var Store = (function () {
 
   /* ---------- privacy notice & consent (required before use, per device) ---------- */
   var CONSENT_V = 7;   // 7: health data consent is optional; legal basis per item; retention on the consent screen
+  /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
+  // add a new entry at the TOP with the next id whenever a user-visible feature ships
+  var NEWS = [
+    { id: 1, date: "2026-12-02", items: [
+      "아이폰·맥 캘린더에 일정 넣기: '캘린더에 추가'에서 캘린더 파일(.ics)을 받으면 헌혈 가능일과 예약을 알림과 함께 넣을 수 있어요.",
+      "사진을 더 작게 저장해요. 예전에 넣은 큰 사진도 자동으로 줄여서 동기화가 빨라져요.",
+      "건강 정보(검사 결과·몸 상태) 입력은 선택 동의로 바뀌었어요. 설정 → 잠금과 화면에서 켜고 끌 수 있어요.",
+      "새 기기는 복구 코드로 연결해요. 서버에 PIN으로 열 수 있는 정보를 두지 않아 더 안전해졌어요."
+    ] }
+  ];
+  function latestNews() { return NEWS.length ? NEWS[0].id : 0; }
+  function showNews(all) {
+    var list = NEWS.filter(function (n) { return all || n.id > ((S.local && S.local.newsSeen) || 0); });
+    if (!list.length) return;
+    openModal(all ? "업데이트 소식" : "새로 추가된 기능", list.map(function (n) {
+      return el("div", { class: "stack tight" }, [el("p", { class: "small strong", text: n.date.replace(/-/g, ".") + " 업데이트" }),
+        el("ul", { class: "small notice-list" }, n.items.map(function (t) { return el("li", { text: t }); }))]);
+    }).concat([el("button", { class: "btn primary", type: "button", text: "확인", onclick: function () { closeModal(); } })]));
+  }
+  async function maybeShowNews() {
+    if (!S.unlocked || !S.local) return;
+    var seen = S.local.newsSeen || 0, last = latestNews();
+    if (seen >= last) return;
+    if (!S.local.op && S.mode === "cloud" && S.backend.rpc && S.isOperator !== false) {   // not known yet: ask the server once
+      try { var st = await S.backend.rpc("operator_stats"); if (st && typeof st === "object") { S.isOperator = true; S.local.op = 1; } else S.isOperator = false; } catch (e) {}
+    }
+    if (S.local.op) { S.local.newsSeen = last; await Store.kvSet("local", S.local); return; }   // operator devices: no popup
+    if ($("modal")) { setTimeout(function () { maybeShowNews().catch(function () {}); }, 4000); return; }   // wait for other dialogs
+    showNews(false);
+    S.local.newsSeen = last; await Store.kvSet("local", S.local);
+  }
+
   // what changed in each consent version: shown when an existing user is asked again after an update
   var CONSENT_CHANGES = {
     6: ["건강 정보(민감정보)를 다른 정보와 구분해 따로 동의받도록 바꿨습니다."],
@@ -1694,6 +1760,7 @@ var Store = (function () {
     bumpIdle();
     migrateV1().catch(function () {});
     if (S.local && !S.local.nick && !S.local.nickAsked) setTimeout(function () { if (S.unlocked) askNickname(); }, 400);
+    setTimeout(function () { maybeShowNews().catch(function () {}); }, 1500);
     setTimeout(function () { shrinkOldPhotos().catch(function () {}); }, 5000);
     // ask the browser not to evict this site's storage (Safari otherwise may clear it after 7 days unused)
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
@@ -2182,8 +2249,22 @@ var Store = (function () {
     }
     var text = title + " · " + o.date + (time ? " " + time : "") + (details ? "\n" + details : "");
     var out = el("output", { class: "code small", text: text });
+    var w = appleWebKit(), apple = w.ios || /Macintosh/.test(navigator.userAgent || "");
+    // availability: remind at 9:00 that day; booking: the day before and 2 hours before (or 9:00 the day before)
+    var alarms = o.avail ? ["PT9H"] : (time ? ["-P1D", "-PT2H"] : ["-PT15H"]);
+    var icsBtn = el("button", { class: "btn block" + (apple ? " primary" : ""), type: "button", text: "캘린더 파일(.ics) 받기 · 아이폰·맥 캘린더", onclick: function () {
+      var ics = C.icsEvent({ title: title, date: o.date, time: time, details: details, alarms: alarms });
+      S.downloads.save({ filename: "blood-diary-" + o.date + ".ics", data: new Blob([ics], { type: "text/calendar;charset=utf-8" }) })
+        .then(function () { toast(w.ios ? "받은 파일을 열고 '추가'를 누르세요" : "받은 파일을 열면 캘린더에 추가됩니다", 4000); })
+        .catch(function () { toast("파일을 만들지 못했습니다"); });
+    } });
+    var icsHelp = el("p", { class: "fine", text: w.ios
+      ? "아이폰: 파일을 받은 뒤 사파리 주소창의 다운로드(↓)에서 파일을 누르고 '추가'를 누르면 캘린더에 들어갑니다. 알림도 함께 들어가며, 파일은 기기 안에서만 만들어집니다."
+      : "아이폰·맥 캘린더, 아웃룩 등에서 열 수 있는 일정 파일입니다. 알림도 함께 들어가며, 파일은 기기 안에서만 만들어집니다." });
+    var gBtn = el("a", { class: "btn block" + (apple ? "" : " primary"), href: gcalUrl(title, o.date, time, details), target: "_blank", rel: "noopener noreferrer", text: "구글 캘린더에 추가 ↗" });
     openModal("캘린더에 추가", [
-      el("a", { class: "btn primary block", href: gcalUrl(title, o.date, time, details), target: "_blank", rel: "noopener noreferrer", text: "구글 캘린더에 추가 ↗" }),
+      apple ? icsBtn : gBtn, apple ? icsHelp : null,
+      apple ? gBtn : icsBtn, apple ? null : icsHelp,
       el("p", { class: "fine", text: "누르면 일정 제목과 날짜가 Google로 전달됩니다. 캘린더 앱의 기본 알림(예: 하루 전)이 적용됩니다." }),
       el("details", { class: "help" }, [el("summary", { text: "삼성 캘린더를 쓰나요?" }),
         el("p", { class: "small", text: "삼성 캘린더는 웹에서 바로 일정을 넣을 수 없습니다. 삼성 캘린더 설정에서 구글 계정을 연결해 두면, 위 버튼으로 넣은 일정이 삼성 캘린더에도 자동으로 나타납니다. 아니면 아래 내용을 복사해 직접 일정을 만드세요." })]),
@@ -3351,6 +3432,7 @@ var Store = (function () {
         el("button", { class: "btn", type: "button", text: S.consentHealth ? "동의 철회" : "동의하기", onclick: healthConsentDialog })
       ]),
       el("div", { class: "doc-links" }, [
+        el("button", { class: "link small", type: "button", text: "업데이트 소식 보기", onclick: function () { showNews(true); } }),
         el("button", { class: "link small", type: "button", text: "개인정보 안내 보기", onclick: function () { openModal("개인정보 처리 안내", [privacyNotice()]); } }),
         extLink("privacy.html", "개인정보 처리방침 ↗", "link small"),
         extLink("licenses.html", "오픈소스 라이선스 ↗", "link small")
