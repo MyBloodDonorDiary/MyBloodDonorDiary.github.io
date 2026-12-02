@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-jSZDkyv5g/Qfu3SkCYmbbiIJjYwdDUvdnpPgUNCPWuk='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-Gt4hdIAoZKuBf9BscWTEXyHNDLIu0bZKTizpHpO2CUM='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#c0243a">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -395,6 +395,7 @@ input:focus-visible + .chip { outline: 2px solid var(--focus); outline-offset: 2
 .rec-seg.now { background: var(--t-whole); }
 .rec-mark { position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
 .care-card li.now { font-weight: 600; }
+.banner > .rec-open { grid-column: 1 / -1; justify-self: start; }
 .box-frame { position: absolute; width: 1px; height: 1px; border: 0; left: -9999px; top: 0; visibility: hidden; }
 .rec-scale { position: relative; height: 1.3em; margin: 0 6px; }
 .rec-scale span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
@@ -450,6 +451,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=e3542f78cf" defer></script>
+<script src="app.js?v=6de9641fa6" defer></script>
 </body>
 </html>

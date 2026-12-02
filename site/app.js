@@ -1187,7 +1187,7 @@ var Store = (function () {
     return [
       { t: "수집·이용 항목", items: [
         "헌혈 이력: 일자, 종류, 장소, 채혈 기기, 소요시간, 증서번호",
-        "건강 정보(민감정보): 혈액 검사 8항목, 혈압·맥박·체중·수면 시간과 측정 장소, 헌혈 후 증상",
+        "건강 정보(민감정보): 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
         "기타: 일기·사진, 체크리스트, 닉네임, 성별·키·몸무게",
         "Google 로그인을 쓰는 경우: Google 계정 이메일·이름·프로필 사진 주소와 계정 식별번호(로그인·동기화에만 사용)",
         "이용 목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다." ] },
@@ -1796,8 +1796,20 @@ var Store = (function () {
         el("p", { class: "fine", text: "근거: 미국 HEIRS 연구(Kiss 외, JAMA 2015). 개인차가 있어요." })
       ]));
     }
+    if (!wr || hid["rec|" + wr.date]) {
+      // outside the 8 weeks after a whole-blood donation the timeline is still one tap away
+      b.appendChild(el("button", { type: "button", class: "link small rec-open", text: "전혈 후 8주 회복 과정 보기", onclick: function () {
+        openModal("전혈 후 8주 회복 과정", [
+          el("p", { class: "small", text: "전혈을 기록하면 헌혈한 날부터 8주 동안 일기 맨 위에 오늘이 어느 단계인지 나옵니다." }),
+          el("ol", { class: "small notice-list" }, C.RECOVERY.map(function (s) {
+            return el("li", {}, [el("b", { text: (s.from === s.to ? s.from + "일" : s.from + "~" + s.to + "일") + " " + s.t }), " " + s.d]);
+          })),
+          el("p", { class: "fine", text: "근거: 미국 HEIRS 연구(Kiss 외, JAMA 2015). 개인차가 있어요." })
+        ]);
+      } }));
+    }
     if (!ne) {
-      if (!resv.length && !b.children.length) b.appendChild(el("p", { class: "muted", text: "헌혈을 기록하면 다음 가능일이 여기에 나옵니다." }));
+      if (!resv.length && !b.querySelector(".care-card")) b.appendChild(el("p", { class: "muted", text: "헌혈을 기록하면 다음 가능일이 여기에 나옵니다." }));
       return;
     }
     var hidden = hid;
@@ -2048,7 +2060,7 @@ var Store = (function () {
     /* vitals */
     var vg = el("div", { class: "labs" });
     C.VITALS.forEach(function (def) { vg.appendChild(numField(def, D.vit, "vit")); });
-    box.appendChild(section("몸 상태", [vg, placePicker(D.vit, { id: "vplace", label: "측정 장소" })]));
+    box.appendChild(section("몸 상태", [vg]));
 
     /* after-donation */
     if (D.don && !future) {
@@ -2176,12 +2188,9 @@ var Store = (function () {
     var rec = clone(D);
     var removed = rec._removed || [];
     delete rec._removed; delete rec._added;
-    var vplace = typeof rec.vit.place === "string" ? rec.vit.place.trim().slice(0, 40) : "";
-    delete rec.vit.place;
+    delete rec.vit.place;   // no longer asked
     ["labs", "vit"].forEach(function (k) { Object.keys(rec[k]).forEach(function (x) { if (rec[k][x] === "" || !isFinite(+rec[k][x])) delete rec[k][x]; }); });
-    if (vplace && Object.keys(rec.vit).length) rec.vit.place = vplace;   // where the vitals were measured (only with a measurement)
     if (rec.don && rec.don.place) rememberPlace(rec.don.place);
-    if (rec.vit.place) rememberPlace(rec.vit.place);
     var empty = !rec.don && !rec.note && !rec.photos.length && !Object.keys(rec.labs).length && !Object.keys(rec.vit).length && !Object.keys(rec.check).length;
     try {
       if (empty) { if (S.ids[rec.date]) await deleteDay(rec.date); }
@@ -2390,7 +2399,6 @@ var Store = (function () {
       (proc === "plasma" ? lh : lp) ? el("p", { class: "fine", text: "최근 검사(" + (proc === "plasma" ? lh : lp).date + ") 값을 불러왔어요." }) : null,
       out,
       help("얼마나 정확한가요?", "발표된 연구(트리마 평균 56~79분, 아미커스 69~89분)와 국내 안내(혈장 30~40분, 혈소판 1시간 안팎)에 맞춘 근사식으로, 연구 평균과 ±20% 정도 차이가 날 수 있습니다. 실제 시간은 혈관 굵기, 기기 설정, 목표량에 따라 달라집니다. 실제 걸린 시간을 일기에 적으면 내 평균이 함께 보여요."),
-      help("두 단위는 뭔가요?", "혈소판을 한 번에 2회분(약 6.4×10¹¹개) 모으는 방식입니다. 혈소판이 25만(250) 이상일 때만 가능하고, 국내에서는 드물어 이 화면에서는 뺐습니다.")
     ]));
     calc();
   }
