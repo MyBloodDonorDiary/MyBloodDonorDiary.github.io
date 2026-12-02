@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-MHHf6cPR8VNz2f075rEqIahSG1D18TU+LTC64ii6IaE='; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>개인정보 처리방침 · 나의 헌혈 일기</title>
+<style>
+:root{--bg:#f3f4f7;--fg:#1a1e2b;--muted:#576074;--line:#d8dce4;--card:#fff;--accent:#c0243a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#14161d;--fg:#e8eaf0;--muted:#a3abbd;--line:#2c313d;--card:#1c1f28;--accent:#ef5a6f;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px max(16px,env(safe-area-inset-left)) 48px}
+h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 8px;color:var(--accent)}
+p.meta{color:var(--muted);margin:0 0 20px}ul{padding-left:1.2em;margin:0}li{margin:4px 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 20px 18px;margin-top:16px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>개인정보 처리방침</h1>
+<p class="meta">나의 헌혈 일기 · 시행일 2026년 12월 2일 · <a href="./">앱으로 돌아가기</a></p>
+
+<section><h2>1. 처리하는 개인정보와 목적</h2><ul>
+<li>헌혈 이력: 일자, 종류, 장소, 채혈 기기, 소요시간, 증서번호</li>
+<li>건강 정보(민감정보): 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상</li>
+<li>기타: 일기·사진, 체크리스트, 닉네임, 성별·키·몸무게</li>
+<li>Google 로그인을 쓰는 경우: Google 계정 이메일·이름·프로필 사진 주소와 계정 식별번호(로그인·동기화에만 사용)</li>
+<li>목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다.</li>
+<li>민감정보는 앱 첫 실행 때 이용자의 별도 동의를 받은 뒤에만 처리합니다.</li>
+</ul></section>
+
+<section><h2>2. 보관 위치와 보호 조치</h2><ul>
+<li>모든 기록과 사진은 이용자 기기에서 AES-256-GCM으로 암호화한 뒤 저장합니다. 복호화 키와 PIN은 서버로 보내지 않아 운영자도 내용을 볼 수 없습니다.</li>
+<li>로그인 없이 쓰는 경우: 기기의 브라우저 저장소에만 보관하고 서버로 보내지 않습니다.</li>
+<li>Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(일본 도쿄 리전)에 보관합니다. 운영자는 이메일·이름, 가입·접속 시각, 기록 건수와 저장 시각만 볼 수 있습니다.</li>
+<li>계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한하고, 일정 시간이 지나면 앱이 자동으로 잠깁니다.</li>
+</ul></section>
+
+<section><h2>3. 보유 기간과 파기</h2><ul>
+<li>이용자가 앱의 '계정 기록까지 모두 지우기'를 누를 때까지 보관하며, 누르면 기록과 로그인 계정 정보를 즉시 파기합니다.</li>
+<li>기기에만 저장한 기록은 '이 기기에서 모든 기록 지우기' 또는 브라우저 데이터 삭제로 파기됩니다.</li>
+</ul></section>
+
+<section><h2>4. 제3자 제공과 처리 위탁</h2><ul>
+<li>개인정보를 제3자에게 판매하거나 제공하지 않습니다.</li>
+<li>처리 위탁·국외 이전: Supabase Inc.(암호화된 기록 보관, 일본 도쿄 데이터센터), Google LLC(로그인 인증).</li>
+<li>결과지 사진 읽기와 헌혈확인증명서 PDF 읽기는 기기 안에서만 처리하며, 사진·PDF·비밀번호는 저장하거나 전송하지 않습니다.</li>
+<li>광고·통계 분석 도구와 다른 사이트의 스크립트를 사용하지 않습니다.</li>
+</ul></section>
+
+<section><h2>5. 이용자의 권리</h2><ul>
+<li>이용자는 언제든지 앱에서 자신의 기록을 열람·수정·삭제하고, 백업 파일로 내려받을 수 있습니다.</li>
+<li>계정과 모든 기록 삭제는 앱의 설정 → 기록 지우기에서 직접 할 수 있습니다.</li>
+</ul></section>
+
+<section><h2>6. 문의</h2><ul>
+<li>운영: MyBloodDonorDiary (<a href="https://github.com/MyBloodDonorDiary">github.com/MyBloodDonorDiary</a>)</li>
+<li>개인정보 관련 문의는 위 GitHub 조직 페이지를 통해 받습니다. 문의에 건강 정보를 적지 마세요.</li>
+</ul></section>
+</main>
+</body>
+</html>
