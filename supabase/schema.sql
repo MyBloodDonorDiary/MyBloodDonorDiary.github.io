@@ -88,3 +88,21 @@ begin
 end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- data minimisation (added later): keep only email + provider ids from Google, drop name and photo
+create or replace function public.strip_profile_meta(j jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(j, '{}'::jsonb) - array['name','full_name','given_name','family_name','nickname','preferred_username','user_name','avatar_url','picture','locale','custom_claims']
+$$;
+create or replace function public.strip_user_profile() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin new.raw_user_meta_data := public.strip_profile_meta(new.raw_user_meta_data); return new; end $$;
+create or replace function public.strip_identity_profile() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin new.identity_data := public.strip_profile_meta(new.identity_data); return new; end $$;
+revoke all on function public.strip_user_profile() from public, anon, authenticated;
+revoke all on function public.strip_identity_profile() from public, anon, authenticated;
+drop trigger if exists strip_profile on auth.users;
+create trigger strip_profile before insert or update of raw_user_meta_data on auth.users for each row execute function public.strip_user_profile();
+drop trigger if exists strip_profile on auth.identities;
+create trigger strip_profile before insert or update of identity_data on auth.identities for each row execute function public.strip_identity_profile();
