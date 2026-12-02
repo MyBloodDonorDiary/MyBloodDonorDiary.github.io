@@ -72,27 +72,78 @@ var Core = (function () {
     return subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   }
 
+  /* ---------- plain export helpers: a stored (uncompressed) ZIP and safe CSV/HTML text ---------- */
+  var CRC_T = null;
+  function crc32(u8) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    var x = 0xFFFFFFFF; for (var i = 0; i < u8.length; i++) x = CRC_T[(x ^ u8[i]) & 255] ^ (x >>> 8);
+    return (x ^ 0xFFFFFFFF) >>> 0;
+  }
+  // files: [{ name: "폴더/이름.확장자", data: Uint8Array | string }] → Uint8Array (UTF-8 names, flag bit 11)
+  function makeZip(files, when) {
+    var d = when || new Date();
+    var dosT = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    var dosD = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    var parts = [], central = [], off = 0;
+    function u16(v) { return [v & 255, (v >>> 8) & 255]; }
+    function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+    files.forEach(function (f) {
+      var name = enc.encode(f.name), data = typeof f.data === "string" ? enc.encode(f.data) : f.data, crc = crc32(data);
+      var head = [].concat(u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(dosT), u16(dosD), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0));
+      parts.push(new Uint8Array(head), name, data);
+      central.push([].concat(u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(dosT), u16(dosD), u32(crc), u32(data.length), u32(data.length),
+        u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(off)), name);
+      off += head.length + name.length + data.length;
+    });
+    var cdStart = off, cdLen = 0;
+    central.forEach(function (c, i) { if (i % 2 === 0) { parts.push(new Uint8Array(c)); cdLen += c.length; } else { parts.push(c); cdLen += c.length; } });
+    parts.push(new Uint8Array([].concat(u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(cdLen), u32(cdStart), u16(0))));
+    var total = parts.reduce(function (s, p) { return s + p.length; }, 0), out = new Uint8Array(total), pos = 0;
+    parts.forEach(function (p) { out.set(p, pos); pos += p.length; });
+    return out;
+  }
+  // a cell that starts with = + - @ could run as a formula in a spreadsheet: prefix it
+  function csvCell(v) {
+    var s = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function htmlEsc(v) { return String(v === null || v === undefined ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
   /* ---------- account unlock (Google accounts): the same PIN or question answer opens the diary on any device.
      PBKDF2 gives 64 bytes: the first half becomes a verifier the server compares (and counts wrong tries for),
      the second half the AES key that wraps the data key. The server never sees the PIN or the data key. */
-  async function accountKeys(secret, saltB64, iter, label) {
+  // v2: PBKDF2(secret) is mixed with a server pepper (HMAC key held only by an Edge Function, never in the
+  // database), so a copy of the database alone cannot be used to try PINs offline.
+  async function accountKeys(secret, saltB64, iter, label, pepperHex) {
     if (iter !== PIN_ITER) throw new Error("bad_iter");
+    if (!/^[0-9a-f]{64}$/.test(pepperHex || "")) throw new Error("no_pepper");
     var base = await subtle.importKey("raw", enc.encode(String(secret)), "PBKDF2", false, ["deriveBits"]);
-    var bits = new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(saltB64), iterations: iter }, base, 512));
-    var tag = enc.encode("verify|" + label + "|"), vin = new Uint8Array(tag.length + 32);
-    vin.set(tag); vin.set(bits.slice(0, 32), tag.length);
-    var v = new Uint8Array(await subtle.digest("SHA-256", vin)), hex = "";
-    for (var i = 0; i < v.length; i++) hex += (v[i] < 16 ? "0" : "") + v[i].toString(16);
-    var key = await subtle.importKey("raw", bits.slice(32), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-    wipe(bits); wipe(vin);
+    var bits = new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(saltB64), iterations: iter }, base, 256));
+    var pb = new Uint8Array(32); for (var i = 0; i < 32; i++) pb[i] = parseInt(pepperHex.substr(i * 2, 2), 16);
+    var hk = await subtle.importKey("raw", pb, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    function tagged(t) { var x = enc.encode(t + "|" + label + "|"), m = new Uint8Array(x.length + bits.length); m.set(x); m.set(bits, x.length); return m; }
+    var v = new Uint8Array(await subtle.sign("HMAC", hk, tagged("verify")));
+    var kb = new Uint8Array(await subtle.sign("HMAC", hk, tagged("wrap")));
+    var hex = ""; for (var j = 0; j < v.length; j++) hex += (v[j] < 16 ? "0" : "") + v[j].toString(16);
+    var key = await subtle.importKey("raw", kb, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    wipe(bits); wipe(pb); wipe(kb);
     return { verifier: hex, key: key };
   }
-  async function accountWrap(secret, raw, label) {
-    var salt = b64(rand(16));
-    var k = await accountKeys(secret, salt, PIN_ITER, label);
+  async function accountWrap(secret, raw, label, saltB64, pepperHex) {
+    var k = await accountKeys(secret, saltB64, PIN_ITER, label, pepperHex);
     var box = await seal(k.key, raw, "account-" + label);
-    return { salt: salt, iter: PIN_ITER, verifier: k.verifier, wrap: { iv: box.iv, ct: box.ct } };
+    return { salt: saltB64, iter: PIN_ITER, verifier: k.verifier, wrap: { iv: box.iv, ct: box.ct } };
   }
+  // proves to the server that the caller holds the diary key, without revealing it (server keeps SHA-256 of this)
+  async function keyProof(raw) {
+    var x = enc.encode("unlock-proof|"), m = new Uint8Array(x.length + raw.length); m.set(x); m.set(raw, x.length);
+    var h = new Uint8Array(await subtle.digest("SHA-256", m)), out = "";
+    wipe(m);
+    for (var i = 0; i < h.length; i++) out += (h[i] < 16 ? "0" : "") + h[i].toString(16);
+    return out;
+  }
+  function newSalt() { return b64(rand(16)); }
   function openAccountWrap(keys, wrap, label) { return open(keys.key, wrap, "account-" + label); }
 
   /* ---------- recovery code: 12 chars Crockford base32 = 60 bits (XXXX-XXXX-XXXX) ----------
@@ -166,15 +217,6 @@ var Core = (function () {
       .sort().map(function (d) { return { date: d, type: days[d].don.type, rec: days[d] }; });
   }
   /* Would a donation of `type` on `date` break the legal gap with any other recorded/reserved donation? */
-  function gapConflict(days, date, type) {
-    var keys = Object.keys(days).filter(function (d) { return d !== date && days[d] && days[d].don && TYPES[days[d].don.type]; }).sort();
-    for (var i = 0; i < keys.length; i++) {
-      var d = keys[i], t = days[d].don.type;
-      if (d < date && addDays(d, waitDays(t)) > date) return { date: d, type: t, need: addDays(d, waitDays(t)), before: true };
-      if (d > date && addDays(date, waitDays(type)) > d) return { date: d, type: t, need: addDays(date, waitDays(type)), before: false };
-    }
-    return null;
-  }
   function reservations(days, today) {
     return Object.keys(days).filter(function (d) { return d > today && days[d] && days[d].don && TYPES[days[d].don.type]; })
       .sort().map(function (d) { return { date: d, type: days[d].don.type, rec: days[d] }; });
@@ -228,7 +270,7 @@ var Core = (function () {
     }).concat([date]).sort();
     for (var i = 0; i < dates.length; i++) {
       var d = dates[i]; if (d < date) continue;
-      var from = addDays(d, -365), n = 0;
+      var from = addDays(d, -366), n = 0;   // same window as nextEligible (frees on day +366)
       for (var j = 0; j < i; j++) if (dates[j] > from) n++;
       if (n >= cap) return { date: d, cap: cap, cat: cat, count: n };
     }
@@ -583,7 +625,8 @@ var Core = (function () {
   }
 
   return {
-    accountKeys: accountKeys, accountWrap: accountWrap, openAccountWrap: openAccountWrap,
+    makeZip: makeZip, crc32: crc32, csvCell: csvCell, htmlEsc: htmlEsc,
+    accountKeys: accountKeys, accountWrap: accountWrap, openAccountWrap: openAccountWrap, keyProof: keyProof, newSalt: newSalt,
     wholeRecovery: wholeRecovery, ironAlert: ironAlert, RECOVERY: RECOVERY,
     adaptiveMean: adaptiveMean, OCR_PASSES: OCR_PASSES, labsConsistent: labsConsistent,
     ocrCandidates: ocrCandidates, pickLabValues: pickLabValues,
@@ -834,8 +877,24 @@ var Store = (function () {
     var self = this;
     return this.serial("vault", function () { return self.req("DELETE", "vaults?" + self.q()); });
   };
+  // per-slot pepper from the Edge Function (its secret is not in the database)
+  SupaBackend.prototype.pepper = async function (kind, salt) {
+    var tok = await Auth.token(), res;
+    try {
+      res = await timedFetch(SB.url + "/functions/v1/unlock-pepper", { method: "POST",
+        headers: { apikey: SB.key, Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ kind: kind, salt: salt }) });
+    } catch (e) { throw httpErr("network"); }
+    if (!res.ok) throw httpErr(res.status === 503 ? "no_pepper" : "rejected", res.status);
+    var j = await res.json();
+    if (!j || !/^[0-9a-f]{64}$/.test(j.pepper || "")) throw httpErr("rejected");
+    return j.pepper;
+  };
+  SupaBackend.prototype.first = function (col) {
+    okCol(col);
+    return this.req("GET", "docs?select=id,body&" + this.q() + "&col=eq." + col + "&order=id&limit=1").then(function (r) { return Array.isArray(r) && r[0] ? r[0] : null; });
+  };
   SupaBackend.prototype.rpc = function (name, args) {
-    if (!/^[a-z_]{1,40}$/.test(name)) throw httpErr("bad_rpc");
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(name)) throw httpErr("bad_rpc");
     return this.req("POST", "rpc/" + name, args || {});
   };
   // deletes this Google account's sign-in record; every row goes with it (on delete cascade)
@@ -1219,9 +1278,9 @@ var Store = (function () {
     try { await S.backend.createVault({ v: 2, wrapR: wrapR, created: Date.now() }); }
     catch (e) { C.wipe(raw); if (e && e.code === "exists") { screenConnect(); return; } throw e; }   // another device was faster
     if (S.mode === "cloud") {   // the same PIN and question will open this account on any device
-      await setAccountSecret(S.backend, "pin", ctx.pin, raw);
+      var okP = await setAccountSecret(S.backend, "pin", ctx.pin, raw);
       await setAccountSecret(S.backend, "answer", ctx.a, raw, ctx.q);
-      local.acct = 1;
+      if (okP) local.acct = 1;
     }
     await Store.kvSet("deviceKey", dk);
     await Store.kvSet("local", local);
@@ -1236,25 +1295,51 @@ var Store = (function () {
   }
 
   /* ---------- account unlock (Google accounts): same PIN / question on every device ---------- */
+  // returns true when the account slot was written; never throws (a device keeps working without it)
   async function setAccountSecret(backend, kind, secret, raw, question) {
-    var w = await C.accountWrap(secret, raw, kind);
-    await backend.rpc("set_unlock", { p_kind: kind, p_salt: w.salt, p_iter: w.iter, p_verifier: w.verifier, p_wrap: w.wrap, p_question: question || null });
+    try {
+      var salt = C.newSalt(), pepper = await backend.pepper(kind, salt);
+      var w = await C.accountWrap(secret, raw, kind, salt, pepper);
+      await backend.rpc("set_unlock_v2", { p_kind: kind, p_salt: w.salt, p_iter: w.iter, p_verifier: w.verifier, p_wrap: w.wrap,
+        p_question: question || null, p_proof: await C.keyProof(raw) });
+      if (kind === "pin" && S.local && backend === S.backend) {
+        try { var info = await accountInfo(); if (info.pin) { S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); } } catch (e) {}
+      }
+      return true;
+    } catch (e) { try { console.warn("account slot not saved", e && (e.code || e.message)); } catch (x) {} return false; }
   }
   async function accountInfo() {
     var list = await S.backend.rpc("unlock_info"), o = {};
-    (Array.isArray(list) ? list : []).forEach(function (s) { if (s && (s.kind === "pin" || s.kind === "answer") && typeof s.salt === "string") o[s.kind] = s; });
+    (Array.isArray(list) ? list : []).forEach(function (s) { if (s && s.ver === 2 && (s.kind === "pin" || s.kind === "answer") && typeof s.salt === "string") o[s.kind] = s; });
     return o;
   }
+  // a key handed out by the server is used only if it really opens this account's records
+  // (a stolen session could otherwise plant a slot that wraps a key the thief knows)
+  async function keyMatchesAccount(raw) {
+    var k = await C.importDataKey(raw.slice(0));
+    var meta = await S.backend.get("meta", "settings");
+    if (meta) { try { await C.openJSON(k, meta, "meta/settings"); return true; } catch (e) { return false; } }
+    var first = await S.backend.first("entries");
+    if (first && first.body) { try { await C.openJSON(k, first.body, "entries/" + first.id); return true; } catch (e) { return false; } }
+    return true;
+  }
   async function accountOpen(kind, secret, slot) {
-    var k = await C.accountKeys(secret, slot.salt, slot.iter, kind);
+    var pepper;
+    try { pepper = await S.backend.pepper(kind, slot.salt); } catch (e) { return { code: "server" }; }
+    var k = await C.accountKeys(secret, slot.salt, slot.iter, kind, pepper);
     var r = await S.backend.rpc("unlock_with", { p_kind: kind, p_verifier: k.verifier });
-    if (r && r.ok && r.wrap) return { raw: await C.openAccountWrap(k, r.wrap, kind) };
+    if (r && r.ok && r.wrap) {
+      var raw = await C.openAccountWrap(k, r.wrap, kind);
+      if (!(await keyMatchesAccount(raw))) { C.wipe(raw); return { code: "mismatch" }; }
+      return { raw: raw };
+    }
     return r && typeof r === "object" ? r : { code: "none" };
   }
   function acctMsg(r, what) {
     if (r.code === "wait") return "여러 번 틀려서 " + Math.max(1, Math.ceil((+r.wait_s || 60) / 60)) + "분 뒤에 다시 시도할 수 있습니다.";
     if (r.code === "blocked") return "10번 틀려서 막혔습니다. 'PIN을 잊었어요'에서 질문 답이나 복구 코드로 PIN을 다시 정해 주세요.";
     if (r.code === "wrong") return what + "이 맞지 않습니다." + (r.left <= 5 ? " " + r.left + "번 더 틀리면 막힙니다." : "");
+    if (r.code === "mismatch") return "서버의 잠금 정보가 이 계정 기록과 맞지 않아 쓰지 않았습니다. 누군가 바꿨을 수 있으니 복구 코드로 여세요.";
     return "확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
   }
   // this device joins a Google account with the account's PIN: no new PIN, no recovery code
@@ -1262,7 +1347,7 @@ var Store = (function () {
     var dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     var local = {
       v: 2, q: (info.answer && info.answer.question) || "", nick: "", nickAsked: 1,
-      wrapP: await C.makeLocalWrap(dk, pin, raw, "pin"), wrapQ: null, acct: 1,
+      wrapP: await C.makeLocalWrap(dk, pin, raw, "pin"), wrapQ: null, acct: 1, pinAt: info.pin ? info.pin.at : null,
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.backend.uid, autoLock: 0
     };
     await Store.kvSet("deviceKey", dk);
@@ -1299,7 +1384,8 @@ var Store = (function () {
     function draw() {
       clear(body);
       if (mode === "q") {
-        body.appendChild(el("p", { class: "muted", text: "질문: " + (info.answer.question || "") }));
+        body.appendChild(el("p", { class: "muted", text: "질문: “" + String(info.answer.question || "").slice(0, 120) + "”" }));
+        body.appendChild(el("p", { class: "fine", text: "직접 정한 질문이 맞는지 확인하세요. 모르는 질문이거나 답을 알려 주는 문구가 있으면 답하지 말고 복구 코드를 쓰세요." }));
         body.appendChild(el("div", { class: "field" }, [el("label", { for: "fa2", text: "답" }), answerInput("fa2")]));
       } else {
         var fc = el("input", { id: "fc2", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "email", lang: "en", placeholder: "XXXX-XXXX-XXXX", class: "codein" });
@@ -1385,7 +1471,8 @@ var Store = (function () {
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
     };
     if (S.mode === "cloud" && S.backend.rpc) {   // the PIN and question chosen here become the account's
-      try { await setAccountSecret(S.backend, "pin", ctx.pin, raw); await setAccountSecret(S.backend, "answer", ctx.a, raw, ctx.q); local.acct = 1; } catch (e) {}
+      if (await setAccountSecret(S.backend, "pin", ctx.pin, raw)) local.acct = 1;
+      await setAccountSecret(S.backend, "answer", ctx.a, raw, ctx.q);
     }
     await Store.kvSet("deviceKey", dk);
     await Store.kvSet("local", local);
@@ -1422,7 +1509,7 @@ var Store = (function () {
       { t: "잔존 위험 및 이용자 유의사항", items: [
         "공용·공유 단말기에서 사용하지 마십시오. 잠금이 해제된 단말기에서는 개발자 도구를 통한 PIN 대입 공격을 완전히 막을 수 없습니다.",
         "악성코드에 감염된 단말기나 화면 노출(어깨너머 보기)로 인한 정보 유출은 앱이 방지할 수 없습니다.",
-        "Google 로그인을 쓰면 다른 기기에서 같은 PIN으로 열 수 있도록 PIN 확인값과 PIN으로 잠근 열쇠를 서버에 둡니다(PIN 자체는 저장하지 않음). 틀린 시도는 서버가 10번까지만 허용하지만, 서버 자료가 통째로 유출되면 6자리 PIN은 대입으로 풀릴 수 있습니다.",
+        "Google 로그인을 쓰면 다른 기기에서 같은 PIN으로 열 수 있도록 PIN 확인값과 PIN으로 잠근 열쇠를 서버에 둡니다(PIN 자체는 저장하지 않음). 이 값은 데이터베이스 밖에 따로 둔 비밀값과 섞여 있고 틀린 시도는 10번으로 제한되지만, 데이터베이스와 그 비밀값이 함께 유출되면 6자리 PIN은 대입으로 풀릴 수 있습니다.",
         "복구 코드는 PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 예비 수단입니다. 유출되지 않도록 별도로 보관하십시오.",
         "앱은 운영자가 갱신할 수 있으며, 갱신된 코드가 단말기에서 실행됩니다. 이 주소(" + location.host + ")로만 접속하십시오.",
         "로그인 없이 쓰는 경우, 브라우저 데이터 삭제나 단말기 분실·초기화 시 기록이 소실됩니다. 정기적으로 암호화 백업을 해 두십시오.",
@@ -1548,20 +1635,23 @@ var Store = (function () {
         // the PIN may have been changed on another device: ask the account (it counts wrong tries)
         try {
           var info = await withTimeout(accountInfo(), 15000);
-          if (info && info !== TIMEOUT && info.pin) {
+          if (info && info !== TIMEOUT && info.pin && info.pin.at && info.pin.at !== S.local.pinAt) {   // only if the PIN changed on another device
             var r = await accountOpen("pin", v, info.pin);
-            if (r.raw) { raw = r.raw; S.local.wrapP = await C.makeLocalWrap(S.deviceKey, v, raw, "pin"); await Store.kvSet("local", S.local); }
+            if (r.raw) { raw = r.raw; S.local.wrapP = await C.makeLocalWrap(S.deviceKey, v, raw, "pin"); S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); }
             else if (r.code !== "wrong") { await addFail(); inp.disabled = false; inp.value = ""; busy(btn, false); setErr("eu", acctMsg(r, "PIN")); return; }
           }
         } catch (x) {}
       }
       if (raw) {
         await clearFails();
-        if (S.mode === "cloud" && !S.local.acct && S.backend.rpc) {   // an account made before account PINs: add them now
+        if (S.mode === "cloud" && S.backend.rpc && !S.local.pinAt) {   // no current account PIN known on this device: add or confirm it once
           var keep = raw.slice(0);
-          accountInfo().then(function (info) {
-            return info.pin ? null : setAccountSecret(S.backend, "pin", v, keep);
-          }).then(function () { S.local.acct = 1; return Store.kvSet("local", S.local); }).catch(function () {}).then(function () { C.wipe(keep); });
+          accountInfo().then(async function (info) {
+            if (!info.pin) return setAccountSecret(S.backend, "pin", v, keep);
+            var r = await accountOpen("pin", v, info.pin);
+            if (r.raw) { C.wipe(r.raw); S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); return true; }
+            return false;
+          }).then(function (ok) { if (ok && !S.local.acct) { S.local.acct = 1; return Store.kvSet("local", S.local); } }).catch(function () {}).then(function () { C.wipe(keep); });
         }
         await startSession(raw);
       } else {
@@ -1651,10 +1741,7 @@ var Store = (function () {
       if (!pending.raw) { if (opt.connect) screenConnect(); else screenUnlock(); return; }
       var btn = this.querySelector("button[type=submit]"); busy(btn, true, "저장 중…");
       var cloudAcct = S.mode === "cloud" && S.backend.rpc && (opt.connect || (S.local && S.local.acct));
-      if (cloudAcct) {   // the new PIN is the account's PIN on every device
-        try { await setAccountSecret(S.backend, "pin", a, raw); }
-        catch (x) { busy(btn, false); setErr("en", "저장하지 못했습니다. 인터넷 연결을 확인해 주세요."); return; }
-      }
+      if (cloudAcct && !(await setAccountSecret(S.backend, "pin", a, raw))) toast("다른 기기용 PIN은 저장하지 못했습니다. 나중에 설정에서 PIN을 다시 바꿔 주세요.", 5000);
       clearTimeout(pending.timer); pending.raw = null; pending.back = null;
       if (opt.connect) { toast("새 PIN으로 바꿨습니다"); await finishAccountConnect(raw, a, opt.connect); return; }
       S.local.wrapP = await C.makeLocalWrap(S.deviceKey, a, raw, "pin");
@@ -2092,7 +2179,15 @@ var Store = (function () {
     var wholeNotes = [{ t: "연간 " + ne.wholeYear + "/5회 · " + ne.wholeLeft + "회 남음" }];
     if (ne.wholeCapped) wholeNotes.unshift({ t: "연간 5회가 차서 " + fmtMD(ne.whole) + "부터 (" + gap + ")", warn: true });
     else if (C.diffDays(ne.interval, t) > 0) wholeNotes.unshift({ t: gap });
-    if (ne.comp === ne.whole && !ne.compCapped && !ne.wholeCapped) {
+    // the whole-blood date only matters for 8 weeks after a whole-blood donation
+    var wholeList = C.donations(S.days, t).filter(function (x) { return x.type === "whole"; });
+    var lastWhole = wholeList.length ? wholeList[wholeList.length - 1] : null;
+    var showWhole = !!lastWhole && C.diffDays(t, lastWhole.date) <= 56;
+    if (!showWhole) {
+      var oc = card(ne.compCapped ? "혈소판·혈소판혈장" : "성분헌혈", ne.comp, compNotes, ne.compCapped);
+      if (oc) b.appendChild(oc);
+      if (ne.compCapped) { var pc0 = card("혈장", ne.plasma, [{ t: "혈장은 연간 횟수 제한이 없어요" }], false); if (pc0) b.appendChild(pc0); }
+    } else if (ne.comp === ne.whole && !ne.compCapped && !ne.wholeCapped) {
       var both = card("성분헌혈·전혈 모두", ne.comp, [
         C.diffDays(ne.interval, t) > 0 ? { t: gap } : null,
         { t: "연간 혈소판 " + ne.compYear + "/24회 · 전혈 " + ne.wholeYear + "/5회" }
@@ -3275,9 +3370,12 @@ var Store = (function () {
         S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "복구 코드 새로 만들기", onclick: newCode }) : null,
         el("button", { class: "btn", type: "button", text: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } })
       ]),
-      help("보안은 어떻게 되나요?", "기록과 사진은 이 기기에서 AES-256으로 암호화해 저장하고, PIN은 어디에도 저장하지 않습니다. PIN을 5번 틀리면 30초부터 최대 1시간까지 기다려야 합니다. 외부 스크립트는 쓰지 않습니다."),
-      el("button", { class: "link small", type: "button", text: "개인정보 안내 보기", onclick: function () { openModal("개인정보 처리 안내", [privacyNotice()]); } }),
-      el("div", { class: "row wrap" }, [extLink("privacy.html", "개인정보 처리방침 ↗", "link small"), extLink("licenses.html", "오픈소스 라이선스 ↗", "link small")])
+      help("보안은 어떻게 되나요?", "기록과 사진은 이 기기에서 AES-256으로 암호화해 저장하고, PIN 자체는 어디에도 저장하지 않습니다. PIN을 5번 틀리면 30초부터 최대 1시간까지 기다려야 합니다. 외부 스크립트는 쓰지 않습니다."),
+      el("div", { class: "doc-links" }, [
+        el("button", { class: "link small", type: "button", text: "개인정보 안내 보기", onclick: function () { openModal("개인정보 처리 안내", [privacyNotice()]); } }),
+        extLink("privacy.html", "개인정보 처리방침 ↗", "link small"),
+        extLink("licenses.html", "오픈소스 라이선스 ↗", "link small")
+      ])
     ], true);
 
     /* devices & backup */
@@ -3290,6 +3388,7 @@ var Store = (function () {
       S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "로그아웃 (이 기기 잠금 정보 지움)", onclick: function (e) { armed(e.currentTarget, "로그아웃하려면 한 번 더", wipeDevice); } }) : null,
       el("div", { class: "row wrap" }, [
         el("button", { class: "btn", type: "button", text: "백업 만들기", onclick: exportBackup }),
+        el("button", { class: "btn", type: "button", text: "일기 내보내기 (엑셀·사진)", onclick: exportDiary }),
         el("button", { class: "btn", type: "button", text: "백업 불러오기", onclick: importBackup })
       ]),
       help("다른 기기로 옮기려면?", S.mode === "cloud" ? "다른 기기에서 이 주소를 열고 같은 Google 계정으로 로그인한 뒤 지금 쓰는 PIN을 넣으면 됩니다. PIN을 잊었으면 찾기 질문 답이나 복구 코드로 다시 정할 수 있어요." : "여기서 '백업 만들기'로 백업 비밀번호를 정해 저장하고, 다른 기기에서 이 링크를 열어 '백업 불러오기'에 그 파일과 비밀번호를 넣으세요. 계정이나 복구 코드는 필요 없습니다."),
@@ -3447,12 +3546,10 @@ var Store = (function () {
         el("button", { class: "btn primary", type: "button", text: "바꾸기", onclick: async function () {
           if (badPin(a.value)) { err.textContent = "같거나 연속된 숫자가 아닌 6자리로 정해 주세요."; return; }
           if (a.value !== b.value) { err.textContent = "두 PIN이 다릅니다."; return; }
-          if (S.mode === "cloud" && S.backend.rpc) {
-            try { await setAccountSecret(S.backend, "pin", a.value, raw); S.local.acct = 1; }
-            catch (x) { err.textContent = "저장하지 못했습니다. 인터넷 연결을 확인해 주세요."; return; }
-          }
+          var synced = S.mode === "cloud" && S.backend.rpc ? await setAccountSecret(S.backend, "pin", a.value, raw) : false;
+          if (synced) S.local.acct = 1;
           S.local.wrapP = await C.makeLocalWrap(S.deviceKey, a.value, raw, "pin"); C.wipe(raw);
-          await Store.kvSet("local", S.local); closeModal(); toast(S.mode === "cloud" ? "PIN을 바꿨습니다. 다른 기기에서도 새 PIN으로 열립니다." : "PIN을 바꿨습니다");
+          await Store.kvSet("local", S.local); closeModal(); toast(synced ? "PIN을 바꿨습니다. 다른 기기에서도 새 PIN으로 열립니다." : S.mode === "cloud" ? "이 기기의 PIN을 바꿨습니다. 다른 기기용 저장은 실패해 다시 시도가 필요합니다." : "PIN을 바꿨습니다");
         } })]);
     });
   }
@@ -3465,10 +3562,7 @@ var Store = (function () {
         el("button", { class: "btn primary", type: "button", text: "저장", onclick: async function () {
           var ans = C.normAnswer(a.value);
           if (!q.value.trim() || ans.length < 6) { err.textContent = "질문과 답(영문 6자 이상)을 넣어 주세요."; return; }
-          if (S.mode === "cloud" && S.backend.rpc) {
-            try { await setAccountSecret(S.backend, "answer", ans, raw, q.value.trim()); }
-            catch (x) { err.textContent = "저장하지 못했습니다. 인터넷 연결을 확인해 주세요."; return; }
-          }
+          if (S.mode === "cloud" && S.backend.rpc) await setAccountSecret(S.backend, "answer", ans, raw, q.value.trim());
           S.local.q = q.value.trim(); S.local.wrapQ = await C.makeLocalWrap(S.deviceKey, ans, raw, "answer"); C.wipe(raw);
           await Store.kvSet("local", S.local); closeModal(); toast("찾기 질문을 바꿨습니다");
         } })]);
@@ -3507,6 +3601,92 @@ var Store = (function () {
 
   /* Backups: ciphertext + the data key wrapped by a backup password the user chooses each time. */
   function backupPwd(v) { return C.toQwerty(v).replace(/\s+/g, ""); }
+  /* ---------- readable export: 헌혈기록.csv + 일기장.html + 사진/ + 원본.json in one ZIP (not encrypted) ---------- */
+  function exportDiary() {
+    askPin("일기 내보내기", function (raw) {
+      C.wipe(raw);
+      var t = today(), y = t.slice(0, 4);
+      var range = el("select", { id: "ex-r" }, [el("option", { value: "all", text: "전체" }), el("option", { value: "year", text: y + "년" }), el("option", { value: "custom", text: "직접 고르기" })]);
+      var from = el("input", { type: "date", id: "ex-f" }), to = el("input", { type: "date", id: "ex-t", value: t });
+      var custom = el("div", { class: "grid2" }, [el("div", { class: "field" }, [el("label", { for: "ex-f", text: "시작일" }), from]), el("div", { class: "field" }, [el("label", { for: "ex-t", text: "종료일" }), to])]);
+      custom.hidden = true;
+      range.addEventListener("change", function () { custom.hidden = range.value !== "custom"; });
+      var withPhotos = el("input", { type: "checkbox", id: "ex-p" }); withPhotos.checked = true;
+      var err = el("p", { class: "err", role: "alert" });
+      var go = el("button", { class: "btn primary", type: "button", text: "ZIP 파일 만들기" });
+      openModal("일기 내보내기", [
+        el("p", { class: "small", text: "헌혈기록(엑셀에서 열리는 CSV), 날짜별 일기장, 사진, 원본 데이터를 ZIP 파일 하나로 저장합니다." }),
+        el("div", { class: "field" }, [el("label", { for: "ex-r", text: "기간" }), range]), custom,
+        el("label", { class: "check" }, [withPhotos, " 사진 포함"]),
+        el("p", { class: "warn small", text: "이 파일은 암호화되지 않습니다. 건강 정보가 들어 있으니 공용 PC나 메신저에 두지 마세요. 다른 기기로 옮길 때는 '백업 만들기'를 쓰세요." }),
+        err, go
+      ]);
+      go.addEventListener("click", async function () {
+        var a = "0000-00-00", b = "9999-99-99";
+        if (range.value === "year") { a = y + "-01-01"; b = y + "-12-31"; }
+        if (range.value === "custom") {
+          if (!C.isYmd(from.value) || !C.isYmd(to.value) || from.value > to.value) { err.textContent = "기간을 확인해 주세요."; return; }
+          a = from.value; b = to.value;
+        }
+        var dates = Object.keys(S.days).filter(function (d) { return d >= a && d <= b; }).sort();
+        if (!dates.length) { err.textContent = "이 기간에는 기록이 없습니다."; return; }
+        busy(go, true, "만드는 중…");
+        try {
+          var files = [], rows = [], H = C.htmlEsc;
+          var head = ["날짜", "구분", "헌혈 종류", "헌혈 장소", "채혈 기기", "실제 소요시간(분)", "증서번호"]
+            .concat(C.LABS.map(function (d) { return d.code + " (" + d.unit + ")"; }))
+            .concat(C.VITALS.map(function (d) { return d.name + " (" + d.unit + ")"; }))
+            .concat(["헌혈 후 증상", "헌혈 후 메모", "일기", "사진"]);
+          var html = [];
+          for (var i = 0; i < dates.length; i++) {
+            var d = dates[i], r = S.days[d], don = r.don, pics = [];
+            if (withPhotos.checked) {
+              for (var j = 0; j < (r.photos || []).length; j++) {
+                try {
+                  var body = await S.backend.get("photos", r.photos[j]);
+                  if (!body || !S.key) continue;
+                  var bytes = await C.open(S.key, body, "photos/" + r.photos[j]);
+                  var name = "사진/" + d + "_" + (j + 1) + ".jpg";
+                  files.push({ name: name, data: bytes }); pics.push(name);
+                } catch (e) {}
+              }
+            }
+            var after = AFTER.filter(function (x) { return r.after && r.after[x.k]; }).map(function (x) { return x.t; });
+            rows.push([d, don ? (d > t ? "예약" : "헌혈") : "일기", don ? ((C.TYPES[don.type] || {}).label || "") : "", don ? don.place || "" : "",
+              don && don.device ? (C.DEVICES[don.device] ? C.DEVICES[don.device].label : "기타") : "", don && don.dur ? don.dur : "", don ? don.cert || "" : ""]
+              .concat(C.LABS.map(function (x) { return r.labs && r.labs[x.key] !== undefined ? r.labs[x.key] : ""; }))
+              .concat(C.VITALS.map(function (x) { return r.vit && r.vit[x.key] !== undefined ? r.vit[x.key] : ""; }))
+              .concat([after.join(" · "), (r.after && r.after.note) || "", r.note || "", pics.map(function (p) { return p.slice(3); }).join(" ")]));
+            var labs = C.LABS.filter(function (x) { return r.labs && r.labs[x.key] !== undefined; }).map(function (x) { return x.code + " " + r.labs[x.key]; });
+            var vit = C.VITALS.filter(function (x) { return r.vit && r.vit[x.key] !== undefined; }).map(function (x) { return x.name + " " + r.vit[x.key] + x.unit; });
+            html.push('<article><h2>' + H(fmtLong(d)) + (don ? ' <span class="tag">' + H(((C.TYPES[don.type] || {}).label || "") + (d > t ? " 예약" : " 헌혈")) + '</span>' : '') + '</h2>' +
+              (don && don.place ? '<p class="meta">' + H(don.place) + (don.dur ? " · " + H(don.dur) + "분" : "") + '</p>' : '') +
+              (r.note ? '<p class="note">' + H(r.note).replace(/\n/g, "<br>") + '</p>' : '') +
+              pics.map(function (p) { return '<img src="' + H(p) + '" alt="">'; }).join("") +
+              (labs.length ? '<p class="meta">검사: ' + H(labs.join(" · ")) + '</p>' : '') +
+              (vit.length ? '<p class="meta">몸 상태: ' + H(vit.join(" · ")) + '</p>' : '') +
+              (after.length || (r.after && r.after.note) ? '<p class="meta">헌혈 후: ' + H(after.concat(r.after && r.after.note ? [r.after.note] : []).join(" · ")) + '</p>' : '') + '</article>');
+          }
+          var csv = "\ufeff" + [head].concat(rows).map(function (row) { return row.map(C.csvCell).join(","); }).join("\r\n") + "\r\n";
+          var title = H(appTitle());
+          var page = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\'; style-src \'unsafe-inline\'">' +
+            '<title>' + title + '</title><style>body{font-family:"Apple SD Gothic Neo","Malgun Gothic",sans-serif;max-width:720px;margin:0 auto;padding:24px 16px;color:#1a1e2b;word-break:keep-all;line-height:1.7}' +
+            'h1{color:#c0243a}article{border-top:1px solid #e3dfe1;padding:16px 0}h2{font-size:1.05rem;margin:0 0 6px}.tag{font-size:.8rem;background:#fbe7ea;color:#c0243a;border-radius:99px;padding:2px 8px}' +
+            '.meta{color:#576074;font-size:.9rem;margin:4px 0}.note{white-space:normal}img{max-width:100%;border-radius:10px;margin:6px 0;display:block}@media print{article{break-inside:avoid}}</style></head><body>' +
+            '<h1>' + title + '</h1><p class="meta">' + H(dates[0] + " ~ " + dates[dates.length - 1] + " · " + dates.length + "일의 기록 · " + t + " 내보냄") + '</p>' + html.join("") + '</body></html>';
+          var json = JSON.stringify({ app: "나의 헌혈 일기", exported: t, days: dates.map(function (d) { var r = Object.assign({}, S.days[d]); delete r.photos; delete r.u; delete r._base; return r; }) }, null, 1);
+          files.unshift({ name: "원본.json", data: json });
+          files.unshift({ name: "일기장.html", data: page });
+          files.unshift({ name: "헌혈기록.csv", data: csv });
+          var zip = C.makeZip(files);
+          await S.downloads.save({ filename: "blood-diary-export-" + t + ".zip", data: new Blob([zip], { type: "application/zip" }) });
+          files = null; zip = null;
+          closeModal(); toast("내보내기 파일을 저장했습니다");
+        } catch (e) { busy(go, false); err.textContent = "만들지 못했습니다."; }
+      });
+    });
+  }
   function exportBackup() {
     askPin("백업 파일 만들기", function (raw) {
       var p1 = answerInput("bp1"), p2 = answerInput("bp2");
@@ -3531,7 +3711,7 @@ var Store = (function () {
           }
           var payload = JSON.stringify({ app: "blood-diary", v: 3, made: today(), wrapB: wrapB, docs: docs });
           if (S.downloads) {
-            await S.downloads.save({ filename: "나의헌혈일기-백업-" + today() + ".json", data: payload });
+            await S.downloads.save({ filename: "blood-diary-backup-" + today() + ".json", data: payload });
             closeModal(); toast("백업 파일을 저장했습니다");
           } else {
             var out = el("textarea", { class: "code small", readonly: true, rows: "5" }); out.value = payload;

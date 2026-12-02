@@ -1,13 +1,22 @@
 // Reads a 헌혈확인증명서 PDF inside a sandboxed frame with a self-hosted pdf.js (no eval, no XFA, no scripting).
 // The frame has an opaque origin, so even a pdf.js exploit cannot reach the diary's storage or keys,
 // and its CSP only allows talking to this site. It returns plain text rows to the page.
-import "./pdf/shim.js";
-import "./pdf/pdf.worker.min.js"; // defines globalThis.pdfjsWorker (in-thread worker)
-import * as pdfjs from "./pdf/pdf.min.js";
+// refuse to run unless this page is really inside the app's sandboxed frame (opaque origin, framed)
+const APP = new URL(location.href).origin;
+const boxed = self.origin === "null" && window.parent !== window;
+let pdfjs = null;
+async function load() {
+  if (pdfjs) return pdfjs;
+  await import("./pdf/shim.js");
+  await import("./pdf/pdf.worker.min.js"); // defines globalThis.pdfjsWorker (in-thread worker)
+  pdfjs = await import("./pdf/pdf.min.js");
+  return pdfjs;
+}
 
 async function read(buf, pw) {
   var task = null;
   try {
+    await load();
     task = pdfjs.getDocument({
       data: new Uint8Array(buf), password: pw, isEvalSupported: false, disableFontFace: true, useSystemFonts: false,
       enableXfa: false, stopAtErrors: false, cMapUrl: new URL("./pdf/cmaps/", location.href).href, cMapPacked: true, useWorkerFetch: true
@@ -37,11 +46,11 @@ async function read(buf, pw) {
     return { ok: false, code: code };
   }
 }
-window.addEventListener("message", async function (e) {
-  if (e.source !== parent) return;
+if (boxed) window.addEventListener("message", async function (e) {
+  if (e.source !== parent || e.origin !== APP) return;
   var m = e.data || {};
   if (m.op !== "pdf") return;
   var r = await read(m.buf, typeof m.pw === "string" ? m.pw : "");
-  parent.postMessage({ id: m.id, res: r }, "*");
+  parent.postMessage({ id: m.id, res: r }, APP);
 });
-parent.postMessage({ ready: true }, "*");
+if (boxed) parent.postMessage({ ready: true }, APP);
