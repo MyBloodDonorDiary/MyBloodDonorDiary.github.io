@@ -3825,7 +3825,7 @@ var Store = (function () {
       note ? el("p", { class: "err", role: "alert", text: note }) : null,
       el("div", { class: "stack tight" }, [
         googleBtn("Google로 로그인하고 시작"),
-        el("p", { class: "fine", text: "휴대폰과 PC에서 같은 기록을 봅니다. 서버에는 암호문만 저장되어 운영자도 내용을 볼 수 없습니다." })
+        el("p", { class: "fine", text: "휴대폰과 PC에서 같은 기록을 봅니다. 서버에는 암호문만 저장되어 운영자도 내용을 볼 수 없습니다. Google 계정에서는 이메일만 받고, 이름·프로필 사진은 저장하지 않습니다." })
       ]),
       el("div", { class: "stack tight" }, [
         el("button", { class: "btn block", type: "button", text: "로그인 없이 이 기기에만", onclick: function () { S.startLocal = true; boot(); } }),
