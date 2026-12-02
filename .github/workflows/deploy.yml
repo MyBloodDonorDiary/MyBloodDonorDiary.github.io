@@ -1,0 +1,50 @@
+# Publishes ./site to GitHub Pages. The text-recognition engine (tesseract.js 5.1.1, Apache-2.0)
+# is fetched from npm at a pinned version with install scripts disabled and served from this site.
+# It only ever runs inside a sandboxed frame that cannot reach the diary's storage or keys.
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Add the text-recognition engine
+        run: |
+          mkdir -p /tmp/ocr && cd /tmp/ocr
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund --save-exact tesseract.js@5.1.1
+          npm ls tesseract.js tesseract.js-core
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p site/vendor/tesseract/core
+          cp /tmp/ocr/node_modules/tesseract.js/dist/tesseract.min.js /tmp/ocr/node_modules/tesseract.js/dist/worker.min.js site/vendor/tesseract/
+          cp /tmp/ocr/node_modules/tesseract.js-core/tesseract-core*.wasm.js site/vendor/tesseract/core/
+          sha256sum site/vendor/tesseract/*.js site/vendor/tesseract/core/*
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

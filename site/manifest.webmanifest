@@ -1,0 +1,22 @@
+{
+ "name": "나의 헌혈 일기",
+ "short_name": "헌혈 일기",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#f3f4f7",
+ "theme_color": "#c0243a",
+ "lang": "ko",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
