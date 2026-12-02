@@ -1367,9 +1367,18 @@ var Store = (function () {
 
   /* ---------- privacy notice & consent (required before use, per device) ---------- */
   var CONSENT_V = 7;   // 7: health data consent is optional; legal basis per item; retention on the consent screen
+  // what changed in each consent version: shown when an existing user is asked again after an update
+  var CONSENT_CHANGES = {
+    6: ["건강 정보(민감정보)를 다른 정보와 구분해 따로 동의받도록 바꿨습니다."],
+    7: ["건강 정보 동의를 [선택]으로 바꿨습니다. 동의하지 않아도 앱을 쓸 수 있고, 건강 정보 입력란만 숨겨집니다.",
+        "항목별 처리 근거와 보유 기간을 동의 화면에 적었습니다.",
+        "로그인 없이 시작할 때 보내는 시작 신호와 접속 IP 기록, 국외 이전 정보를 자세히 적었습니다.",
+        "새 기기는 복구 코드로만 연결되도록 바뀐 내용을 반영했습니다."]
+  };
   function privacySections() {
     return [
       { t: "수집·이용 항목", items: [
+        "운영 원칙: 이 앱은 무료이며 광고·유료 기능·후원 등 수익이 전혀 없는 비영리 개인 프로젝트입니다. 유료 기능 도입처럼 이용 조건이나 개인정보 처리 내용이 바뀌면, 앱 업데이트 때 바뀐 내용을 알리고 다시 동의를 받습니다.",
         "헌혈 이력: 일자, 종류, 장소, 채혈 기기, 소요시간, 증서번호",
         "기타: 일기·사진, 체크리스트, 닉네임, 성별·키·몸무게",
         "Google 로그인을 쓰는 경우: Google 계정 이메일과 계정 식별번호(로그인·동기화에만 사용). Google이 보내는 이름·프로필 사진은 받는 즉시 지우고 저장하지 않습니다.",
@@ -1419,8 +1428,11 @@ var Store = (function () {
       return el("div", { class: "stack tight" }, [el("h3", { text: sec.t }), el("ul", { class: "small notice-list" }, sec.items.map(function (t) { return el("li", { text: t }); }))]);
     }));
   }
-  function screenConsent(next) {
+  function screenConsent(next, prevV) {
     var secs = privacySections();
+    var upgraded = prevV > 0 && prevV < CONSENT_V;
+    var changes = [];
+    if (upgraded) for (var cv = prevV + 1; cv <= CONSENT_V; cv++) changes = changes.concat(CONSENT_CHANGES[cv] || []);
     var go = el("button", { class: "btn primary block", type: "button", text: "동의하고 시작", disabled: true });
     var boxes = [];
     var acc = el("div", { class: "consent" }, secs.map(function (sec, i) {
@@ -1451,7 +1463,12 @@ var Store = (function () {
       next();
     });
     showLock(el("div", { class: "stack" }, [
-      el("h1", { text: "개인정보 처리 안내" }),
+      el("h1", { text: upgraded ? "앱이 업데이트되어 다시 동의를 받습니다" : "개인정보 처리 안내" }),
+      upgraded ? el("div", { class: "result" }, [
+        el("p", { class: "small strong", text: "이번 업데이트에서 바뀐 점" }),
+        el("ul", { class: "small notice-list" }, (changes.length ? changes : ["개인정보 처리 안내 내용이 바뀌었습니다."]).map(function (t) { return el("li", { text: t }); })),
+        el("p", { class: "fine", text: "기록은 그대로 있습니다. 아래 내용을 확인하고 다시 동의해 주세요." })
+      ]) : null,
       el("p", { class: "muted small", text: "각 항목을 확인하고 동의해 주세요. [필수] 항목에 모두 동의해야 시작할 수 있고, [선택] 항목은 동의하지 않아도 됩니다. 동의한 항목은 접힙니다." }),
       acc,
       el("label", { class: "check strong" }, [all, " 전체 동의"]),
@@ -3836,7 +3853,7 @@ var Store = (function () {
     S.mode = wantCloud ? "cloud" : "local";
     S.backend = wantCloud ? new Store.SupaBackend() : new Store.LocalBackend();
     S.local = local; S.deviceKey = dk;
-    if (await needConsent()) { screenConsent(function () { boot(); }); return; }
+    if (await needConsent()) { var pc = null; try { pc = await Store.kvGet("consent"); } catch (e) {} screenConsent(function () { boot(); }, (pc && pc.v) || 0); return; }
     if (local && dk) { screenUnlock(); return; }
     var vault;
     try { vault = await withTimeout(S.backend.getVault(), 15000); } catch (e) { vault = e && e.code === "signed_out" ? "signed_out" : TIMEOUT; }
