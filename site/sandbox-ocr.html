@@ -1,8 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
-<!-- Opened only as a sandboxed frame (opaque origin): the text-recognition engine cannot reach the diary's
+<!-- The site origin is also listed next to 'self': Safari before 17 did not match 'self' inside a sandboxed (opaque-origin) frame.
+     Opened only as a sandboxed frame (opaque origin): the text-recognition engine cannot reach the diary's
      storage, keys or records, and may only fetch its own files from this site. 'unsafe-eval' is allowed here
      only, in case the engine's generated code needs it; nothing secret exists in this frame. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://myblooddonordiary.github.io blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src blob:; connect-src 'self' https://myblooddonordiary.github.io; base-uri 'none'; form-action 'none'">
 <title>ocr</title>
 <script src="ocr-box.js"></script>

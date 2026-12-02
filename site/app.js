@@ -1087,6 +1087,13 @@ var Store = (function () {
     var t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, ms || 3000);
   }
+  function appleWebKit() {
+    var ua = navigator.userAgent || "";
+    var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var macSafari = /Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua) && !ios;
+    var installed = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+    return { ios: ios, mac: macSafari, installed: installed };
+  }
   function redconnectLinks() {
     var ua = navigator.userAgent || "";
     var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1359,7 +1366,7 @@ var Store = (function () {
   }
 
   /* ---------- privacy notice & consent (required before use, per device) ---------- */
-  var CONSENT_V = 6;   // 6: health data consented separately, right to refuse stated
+  var CONSENT_V = 7;   // 7: health data consent is optional; legal basis per item; retention on the consent screen
   function privacySections() {
     return [
       { t: "수집·이용 항목", items: [
@@ -1368,12 +1375,15 @@ var Store = (function () {
         "Google 로그인을 쓰는 경우: Google 계정 이메일과 계정 식별번호(로그인·동기화에만 사용). Google이 보내는 이름·프로필 사진은 받는 즉시 지우고 저장하지 않습니다.",
         "Google 로그인을 쓰는 경우 서버에 함께 남는 것: 복구 코드로 잠근 열쇠, 로그인 기록(접속 IP·브라우저 정보), 기록 건수와 저장 시각·크기",
         "이용 목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다.",
-        "동의를 거부할 권리가 있습니다. 다만 기록 저장이 이 앱의 기본 기능이라 동의하지 않으면 이용할 수 없습니다." ] },
-      { t: "민감정보(건강정보) 처리", items: [
+        "보유 기간: 이용자가 지우거나 회원 탈퇴할 때까지 보관하며, 탈퇴하면 서버의 정보를 즉시 지웁니다.",
+        "처리 근거: Google 로그인 정보(이메일·계정 식별번호), 접속 IP·접속 일시, 로그인 없이 시작할 때의 시작 신호는 서비스 제공(계약 이행)을 위해 처리합니다(개인정보 보호법 제15조제1항제4호). 그 밖의 기록은 이 동의에 따라 처리합니다.",
+        "동의를 거부할 권리가 있습니다. 다만 기록 저장이 이 앱의 기본 기능이라 이 항목에 동의하지 않으면 이용할 수 없습니다." ] },
+      { t: "민감정보(건강정보) 처리", opt: true, items: [
         "항목: 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
         "목적: 검사 수치 변화 확인, 헌혈 전후 몸 상태 기록, 예상 소요시간 산출",
         "보관: 다른 기록과 똑같이 단말기에서 암호화해 저장하며, 이용자가 지우거나 회원 탈퇴할 때까지 보관합니다.",
-        "이 정보는 입력하지 않아도 됩니다. 동의를 거부할 권리가 있으며, 거부하면 앱을 이용할 수 없습니다." ] },
+        "선택 동의입니다. 동의하지 않아도 앱을 이용할 수 있으며, 이 경우 검사 결과·몸 상태·헌혈 후 컨디션 입력란만 쓸 수 없습니다.",
+        "동의는 설정 → 잠금과 화면에서 언제든 바꿀 수 있고, 철회하면 저장된 건강 정보를 지웁니다." ] },
       { t: "보관 위치 및 보호 조치", items: [
         "암호화: 모든 기록과 사진은 단말기에서 AES-256-GCM으로 암호화한 뒤 저장합니다. 복호화 키와 PIN은 서버로 보내지 않습니다. 암호화되는 것은 기록 내용(날짜·수치·일기·사진)입니다. 이메일, 접속 IP, 접속 일시처럼 로그인과 통신을 위해 서버 업체가 처리하는 정보는 암호화되지 않은 채 업체가 정한 기간 동안 보관됩니다.",
         "로그인 없이 쓰는 경우: 기록은 단말기의 브라우저 저장소에만 보관하며 서버로 보내지 않습니다. 다만 이용자 수를 세기 위해 처음 시작할 때 한 번 시작 신호를 보냅니다. 신호에는 기록·기기 번호·이메일이 들어 있지 않고 서버에는 날짜별 숫자만 저장되지만, 통신 과정에서 접속 IP가 서버 업체(Supabase) 기록에 남으며 이 기록은 암호화되지 않습니다.",
@@ -1381,7 +1391,7 @@ var Store = (function () {
         "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 각 기기에서는 단말기 고유 키와 PIN이 모두 있어야 열리고, 새 기기는 같은 Google 계정과 복구 코드로만 연결됩니다. 연속 오류 시 입력이 일시 제한됩니다.",
         "자동 잠금: 설정한 시간이 지나면 잠기고 화면의 복호화된 정보를 삭제합니다.",
         "보유 기간: 이용자가 '회원 탈퇴'를 할 때까지 보관하며, 탈퇴하면 기록과 로그인 계정 정보를 즉시 파기합니다. 다만 서버 업체(Supabase)의 장애 대비 백업에는 업체가 정한 보관 기간 동안 암호문 상태로 남았다가 자동으로 지워집니다." ] },
-      { t: "외부 전송(제3자 제공) 가능성", items: [
+      { t: "국외 이전 및 외부 전송", items: [
         "결과지 사진 읽기: 단말기 안에서만 글자를 인식하며, 사진은 어디로도 보내지 않고 저장하지도 않습니다.",
         "Google 로그인: 로그인 과정에서 Google과 Supabase가 이메일 등 계정 정보를 처리합니다.",
         "국외 이전: Google 로그인을 쓰면 계정 정보와 암호화된 기록이 Supabase의 일본(도쿄) 서버에, 사이트 접속 기록(IP)이 GitHub(미국) 서버에 처리됩니다. '로그인 없이 이 기기에만'을 고르면 기록은 국외로 전송되지 않습니다.",
@@ -1418,7 +1428,7 @@ var Store = (function () {
       var body = el("ul", { class: "small notice-list cbody", id: "cb" + i }, sec.items.map(function (t) { return el("li", { text: t }); }));
       var item = el("div", { class: "citem" + (i === 0 ? " open" : "") }, [
         el("div", { class: "chead" }, [
-          el("label", { class: "check" }, [cb, el("span", { text: " [필수] " + sec.t })]),
+          el("label", { class: "check" }, [cb, el("span", { text: (sec.opt ? " [선택] " : " [필수] ") + sec.t })]),
           el("button", { type: "button", class: "link small", "aria-controls": "cb" + i, text: "내용", onclick: function () { item.classList.toggle("open"); } })
         ]),
         body
@@ -1428,19 +1438,21 @@ var Store = (function () {
         upd();
         if (cb.checked) { var nxt = boxes[i + 1]; if (nxt && !nxt.cb.checked) nxt.item.classList.add("open"); }
       });
-      boxes.push({ cb: cb, item: item });
+      boxes.push({ cb: cb, item: item, opt: !!sec.opt });
       return item;
     }));
     var all = el("input", { type: "checkbox", id: "c-all" });
-    function upd() { var ok = boxes.every(function (b) { return b.cb.checked; }); go.disabled = !ok; all.checked = ok; }
+    function upd() { go.disabled = !boxes.every(function (b) { return b.opt || b.cb.checked; }); all.checked = boxes.every(function (b) { return b.cb.checked; }); }
     all.addEventListener("change", function () { boxes.forEach(function (b) { b.cb.checked = all.checked; b.item.classList.toggle("open", !all.checked && b === boxes[0]); }); upd(); });
     go.addEventListener("click", async function () {
-      try { await Store.kvSet("consent", { v: CONSENT_V, at: Date.now() }); } catch (e) {}
+      var hb = boxes.filter(function (b) { return b.opt; })[0];
+      S.consentHealth = !!(hb && hb.cb.checked);
+      try { await Store.kvSet("consent", { v: CONSENT_V, at: Date.now(), health: S.consentHealth }); } catch (e) {}
       next();
     });
     showLock(el("div", { class: "stack" }, [
       el("h1", { text: "개인정보 처리 안내" }),
-      el("p", { class: "muted small", text: "각 항목을 확인하고 동의해 주세요. 동의한 항목은 접힙니다. 이 기기에서 한 번만 동의하면 됩니다." }),
+      el("p", { class: "muted small", text: "각 항목을 확인하고 동의해 주세요. [필수] 항목에 모두 동의해야 시작할 수 있고, [선택] 항목은 동의하지 않아도 됩니다. 동의한 항목은 접힙니다." }),
       acc,
       el("label", { class: "check strong" }, [all, " 전체 동의"]),
       go,
@@ -1448,6 +1460,40 @@ var Store = (function () {
         showLock(el("div", { class: "stack" }, [el("h1", { text: "동의 없이 쓸 수 없습니다" }), el("p", { class: "muted", text: "아무 정보도 저장하지 않았습니다." }), el("button", { class: "btn", type: "button", text: "안내 다시 보기", onclick: function () { screenConsent(next); } })]));
       } })
     ]));
+  }
+  /* optional health-data consent: give it, or withdraw it (which erases the stored health fields) */
+  function healthConsentDialog() {
+    var sec = privacySections().filter(function (x) { return x.opt; })[0];
+    var list = el("ul", { class: "small notice-list" }, sec.items.map(function (t) { return el("li", { text: t }); }));
+    var err = el("p", { class: "err", role: "alert" });
+    if (!S.consentHealth) {
+      openModal("건강 정보 처리 동의 [선택]", [list, err, el("button", { class: "btn primary", type: "button", text: "동의합니다", onclick: async function () {
+        try { var c = (await Store.kvGet("consent")) || { v: CONSENT_V, at: Date.now() }; c.health = true; c.healthAt = Date.now(); await Store.kvSet("consent", c); }
+        catch (e) { err.textContent = "저장하지 못했습니다."; return; }
+        S.consentHealth = true; closeModal(); toast("건강 정보 입력란을 켰습니다"); refresh();
+      } })]);
+      return;
+    }
+    openModal("건강 정보 동의 철회", [
+      el("p", { class: "small", text: "철회하면 모든 날짜의 검사 결과·몸 상태·헌혈 후 컨디션 기록을 지우고, 입력란을 숨깁니다. 지운 기록은 되돌릴 수 없습니다." }), err,
+      el("button", { class: "btn danger", type: "button", text: "철회하고 건강 정보 지우기", onclick: async function (e) {
+        var b = e.currentTarget; busy(b, true, "지우는 중…");
+        try {
+          var dates = Object.keys(S.days);
+          for (var i = 0; i < dates.length; i++) {
+            var r = S.days[dates[i]];
+            if (!r) continue;
+            var has = Object.keys(r.labs || {}).length || Object.keys(r.vit || {}).length || Object.keys(r.after || {}).length;
+            if (!has) continue;
+            var copy = Object.assign({}, r, { labs: {}, vit: {}, after: {} });
+            var empty = !copy.don && !copy.note && !(copy.photos || []).length;
+            if (empty) await deleteDay(copy.date); else await saveDay(copy);
+          }
+          var c = (await Store.kvGet("consent")) || { v: CONSENT_V, at: Date.now() }; c.health = false; c.healthOffAt = Date.now(); await Store.kvSet("consent", c);
+          S.consentHealth = false; closeModal(); toast("건강 정보 동의를 철회하고 기록을 지웠습니다", 4000); refresh();
+        } catch (x) { busy(b, false); err.textContent = "일부를 지우지 못했습니다. 다시 시도해 주세요."; }
+      } })
+    ]);
   }
   async function needConsent() {
     // Asked once per device and again whenever CONSENT_V goes up.
@@ -1616,6 +1662,7 @@ var Store = (function () {
   async function startSession(raw) {
     S.key = await C.importDataKey(raw);
     C.wipe(raw);
+    try { var cs = await Store.kvGet("consent"); S.consentHealth = !!(cs && cs.health); } catch (e) { S.consentHealth = false; }
     S.unlocked = true;
     S.days = {}; S.ids = {}; S.extra = {}; S.settings = defaultSettings(); S.bad = 0; S.synced = S.mode !== "cloud";
     $("lock").hidden = true; clear($("lock"));
@@ -1629,6 +1676,8 @@ var Store = (function () {
     migrateV1().catch(function () {});
     if (S.local && !S.local.nick && !S.local.nickAsked) setTimeout(function () { if (S.unlocked) askNickname(); }, 400);
     setTimeout(function () { shrinkOldPhotos().catch(function () {}); }, 5000);
+    // ask the browser not to evict this site's storage (Safari otherwise may clear it after 7 days unused)
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
   }
 
   /* The first version kept records unencrypted in IndexedDB "blood-diary".
@@ -2348,22 +2397,24 @@ var Store = (function () {
     var labGrid = el("div", { class: "labs" });
     C.LABS.forEach(function (def) { labGrid.appendChild(numField(def, D.labs, "lab", function () { if (def.key === "plt" && S._drawEst) S._drawEst(); })); });
     var ocr = el("button", { class: "btn", type: "button", text: "결과지 사진으로 채우기", onclick: function () { ocrFlow(D); } });
-    if (!resv) box.appendChild(section("검사 결과", [
+    var noHealth = !S.consentHealth;
+    if (!resv && noHealth) box.appendChild(section("건강 정보", [el("p", { class: "small muted", text: "검사 결과·몸 상태·헌혈 후 컨디션은 건강 정보 처리에 동의하면 쓸 수 있어요. 설정 → 잠금과 화면에서 동의할 수 있습니다." })]));
+    if (!resv && !noHealth) box.appendChild(section("검사 결과", [
       el("div", { class: "row between" }, [ocr, el("span", { class: "fine", text: "항목 이름을 누르면 설명" })]),
       labGrid,
       el("div", { id: "lab-sum", class: "result", "aria-live": "polite" })
     ]));
-    if (!resv) paintLabSummary(D);
+    if (!resv && !noHealth) paintLabSummary(D);
 
     /* vitals */
     var vg = el("div", { class: "labs" });
     C.VITALS.forEach(function (def) { vg.appendChild(numField(def, D.vit, "vit")); });
-    if (!resv) box.appendChild(section("몸 상태", [vg]));
+    if (!resv && !noHealth) box.appendChild(section("몸 상태", [vg]));
 
     /* after-donation */
     // asked for a week after the donation (and kept on show once something was noted)
     var afterNoted = D.after && Object.keys(D.after).some(function (k) { return D.after[k]; });
-    if (D.don && !future && (daysAfter <= 7 || afterNoted)) {
+    if (!noHealth && D.don && !future && (daysAfter <= 7 || afterNoted)) {
       var ag = el("div", { class: "chips" });
       AFTER.forEach(function (a) {
         var inp = el("input", { type: "checkbox", id: "af-" + a.k, class: "sr" });
@@ -2399,6 +2450,7 @@ var Store = (function () {
     setTimeout(function () { if (btn.getAttribute("data-armed") === "1") { btn.removeAttribute("data-armed"); btn.textContent = orig; } }, 4000);
   }
 
+  function labName(def) { return String(def.name || "").replace(/^평균적혈구/, "평균 적혈구 "); }   // spaces let long names wrap between words
   function numField(def, bag, prefix, after) {
     var id = prefix + "-" + def.key;
     var inp = el("input", { type: "number", inputmode: "decimal", id: id, step: def.dec ? String(Math.pow(10, -def.dec)) : "1", min: "0" });
@@ -2415,7 +2467,7 @@ var Store = (function () {
     });
     paint();
     var nameBtn = el("button", { type: "button", class: "lab-name", onclick: function () { openInfo(def.key); } }, [
-      def.code ? el("b", { class: "num", text: def.code }) : null, " " + def.name
+      def.code ? el("b", { class: "num", text: def.code }) : null, " " + labName(def)
     ]);
     return el("div", { class: "lab" }, [
       el("div", { class: "lab-h" }, [nameBtn, el("span", { class: "unit", text: def.unit })]),
@@ -2807,7 +2859,7 @@ var Store = (function () {
     var img = await decodeImage(file);
     onStep("글자 인식 엔진을 불러오는 중… (약 5MB)");
     var box;
-    try { box = await openBox("sandbox-ocr.html"); } catch (e) { throw new Error("ocr_load"); }
+    try { box = await openBox("sandbox-ocr.html"); } catch (e) { var le = new Error("ocr_load"); le.why = (e && e.message) || "box"; throw le; }
     var texts = [], out = {};
     try {
       for (var i = 0; i < C.OCR_PASSES.length; i++) {
@@ -2865,7 +2917,7 @@ var Store = (function () {
         } catch (e) {
           busy(go, false);
           if (stop) return;
-          status.textContent = e && e.message === "ocr_load" ? "글자 인식 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하거나 직접 입력해 주세요." : "사진을 읽지 못했습니다. 다시 찍거나 직접 입력해 주세요.";
+          status.textContent = e && e.message === "ocr_load" ? "글자 인식 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하거나 직접 입력해 주세요." + (e.why ? " (코드: " + e.why + ")" : "") : "사진을 읽지 못했습니다. 다시 찍거나 직접 입력해 주세요.";
         }
       });
     });
@@ -2958,6 +3010,12 @@ var Store = (function () {
   }
   function renderTrends() {
     var v = clear($("view"));
+    if (!S.consentHealth) {
+      v.appendChild(el("div", { class: "panel stack" }, [el("h2", { text: "검사 통계" }),
+        el("p", { class: "small muted", text: "검사 통계는 건강 정보 처리에 동의하면 볼 수 있어요." }),
+        el("button", { class: "btn", type: "button", text: "건강 정보 동의 설정", onclick: healthConsentDialog })]));
+      return;
+    }
     var mode = S.trendTab || "lab";
     var seg = el("div", { class: "seg", role: "tablist", "aria-label": "검사 통계 보기" }, [["lab", "혈구 검사 8항목"], ["vit", "혈압·몸 상태"]].map(function (o) {
       return el("button", { type: "button", class: "segb", role: "tab", "aria-selected": mode === o[0] ? "true" : "false", text: o[1], onclick: function () { S.trendTab = o[0]; renderTrends(); } });
@@ -3002,7 +3060,7 @@ var Store = (function () {
     seriesList.forEach(function (s) { if (s.data.length) { var l = s.data[s.data.length - 1]; if (!last || l.date >= last.date) last = l; } });
     var card = el("div", { class: "panel chart-card" });
     card.appendChild(el("div", { class: "ch" }, [
-      el("button", { type: "button", class: "lab-name", onclick: function () { openInfo(def.key); } }, [def.code ? el("b", { class: "num", text: def.code }) : null, " " + def.name + " ", el("span", { class: "unit", text: def.unit })]),
+      el("button", { type: "button", class: "lab-name", onclick: function () { openInfo(def.key); } }, [def.code ? el("b", { class: "num", text: def.code }) : null, " " + labName(def) + " ", el("span", { class: "unit", text: def.unit })]),
       el("span", { class: "latest num", text: legend ? (seriesList[0].data.length ? seriesList.map(function (s) { var l = s.data[s.data.length - 1]; return l ? fmtNum(l.v, 0) : "–"; }).join("/") : "") : (last ? fmtNum(last.v, def.dec) : "") })
     ]));
     if (!seriesList.some(function (s) { return s.data.length; })) { card.appendChild(el("p", { class: "fine", text: "아직 기록이 없습니다." })); return card; }
@@ -3264,6 +3322,10 @@ var Store = (function () {
         el("button", { class: "btn", type: "button", text: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } })
       ]),
       help("보안은 어떻게 되나요?", "기록과 사진은 이 기기에서 AES-256으로 암호화해 저장하고, PIN 자체는 어디에도 저장하지 않습니다. PIN을 5번 틀리면 30초부터 최대 1시간까지 기다려야 합니다. 외부 스크립트는 쓰지 않습니다."),
+      el("div", { class: "row between" }, [
+        el("span", { class: "small", text: "건강 정보 처리 동의 [선택]: " + (S.consentHealth ? "동의함" : "동의 안 함") }),
+        el("button", { class: "btn", type: "button", text: S.consentHealth ? "동의 철회" : "동의하기", onclick: healthConsentDialog })
+      ]),
       el("div", { class: "doc-links" }, [
         el("button", { class: "link small", type: "button", text: "개인정보 안내 보기", onclick: function () { openModal("개인정보 처리 안내", [privacyNotice()]); } }),
         extLink("privacy.html", "개인정보 처리방침 ↗", "link small"),
@@ -3276,6 +3338,13 @@ var Store = (function () {
       S.mode === "cloud"
         ? el("p", { class: "small", text: "Google 계정 " + ((Store.Auth.session && Store.Auth.session.email) || "") + "으로 동기화 중입니다." })
         : el("p", { class: "small", text: "이 기기에만 저장 중입니다." }),
+      (function () {
+        var w = appleWebKit();
+        if (S.mode === "cloud" || w.installed || !(w.ios || w.mac)) return null;
+        return el("p", { class: "small warn-text", text: w.ios
+          ? "아이폰·아이패드의 브라우저는 이 사이트를 7일 넘게 열지 않으면 저장된 기록을 지울 수 있어요. 공유 버튼 → '홈 화면에 추가'로 설치해서 쓰고, 백업을 자주 만들어 두세요."
+          : "맥 사파리는 이 사이트를 7일 넘게 열지 않으면 저장된 기록을 지울 수 있어요. 사파리 메뉴의 파일 → 'Dock에 추가'로 설치해서 쓰고, 백업을 자주 만들어 두세요." });
+      })(),
       S.mode === "local" && Store.Auth.session ? el("button", { class: "btn primary", type: "button", text: "휴대폰·PC 동기화 켜기", onclick: enableSync }) : null,
       S.mode === "local" && !Store.Auth.session ? googleBtnInline() : null,
       S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "로그아웃 (이 기기 잠금 정보 지움)", onclick: function (e) { armed(e.currentTarget, "로그아웃하려면 한 번 더", wipeDevice); } }) : null,

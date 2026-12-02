@@ -3,8 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-JdQ68cEui5YP0dB0msdGvGvaGOjMT11e+ZoTeAwKGHo='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
-<meta name="theme-color" content="#c0243a">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-K33LZnGBR0CoYginCfxVU7/sYcT9b3o+5TjdVEMUvhE='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="헌혈 일기">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -15,7 +21,11 @@
 /* the hosted page has no outer reset, so hidden elements must be forced hidden here */
 [hidden] { display: none !important; }
 /* Korean breaks between words, not inside them; very long tokens (codes, links) may still break */
-body { word-break: keep-all; overflow-wrap: anywhere; }
+body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iPhone/iPad: Safari zooms the page when a field under 16px gets focus */
+@media (pointer: coarse) { input, select, textarea { font-size: max(16px, 1em) !important; } }
+/* touch screens keep :hover after a tap; only show hover effects with a real pointer */
+@media (hover: none) { .month-btn:hover { background: none; } }
 .code, .num.code { word-break: break-all; }
 .month-btn { background: none; border: 0; padding: 4px 10px; border-radius: 9px; cursor: pointer; font: inherit; color: inherit; font-weight: 700; font-size: 1.1rem; }
 .month-btn:hover, .month-btn:focus-visible { background: var(--surface-2); }
@@ -24,6 +34,7 @@ body { word-break: keep-all; overflow-wrap: anywhere; }
 .mp-year input { width: 6.5em; text-align: center; font-size: 1.1rem; }
 .mp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .drug-when { align-self: flex-start; white-space: normal; }
+.warn-text { color: var(--warn); }
 .care-card.cond .k { color: var(--accent); }
 .doc-links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .doc-links > .link { margin: 0; padding: 4px 0; line-height: 1.4; text-align: left; display: inline-flex; align-items: center; }
@@ -498,6 +509,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=67cfe637e2" defer></script>
+<script src="app.js?v=3912140779" defer></script>
 </body>
 </html>
