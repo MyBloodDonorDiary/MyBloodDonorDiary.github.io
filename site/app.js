@@ -188,9 +188,11 @@ var Core = (function () {
   }
 
   /* ---------- PIN attempt throttle ---------- */
-  function lockoutMs(fails) {
+  // gentle: the operator's own devices (frequent testing). Still capped at 5 min per try after 10 misses,
+  // so trying all 10^6 PINs on a lost phone would take years.
+  function lockoutMs(fails, gentle) {
     if (fails < 5) return 0;
-    var steps = [30, 60, 300, 900, 1800, 3600];
+    var steps = gentle ? [10, 20, 30, 60, 120, 300] : [30, 60, 300, 900, 1800, 3600];
     return steps[Math.min(fails - 5, steps.length - 1)] * 1000;
   }
 
@@ -1544,7 +1546,7 @@ var Store = (function () {
     var t = await thState();
     await thTick();
     t.fails = (t.fails || 0) + 1;
-    t.waitLeft = C.lockoutMs(t.fails);
+    t.waitLeft = C.lockoutMs(t.fails, !!(S.local && S.local.op));
     TH.mark = performance.now();
     await thSave(t);
   }
@@ -3259,8 +3261,13 @@ var Store = (function () {
     if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return;
     var slot = el("div"); v.insertBefore(slot, v.firstChild);
     S.backend.rpc("operator_stats").then(function (s) {
-      if (!s || typeof s !== "object") { S.isOperator = false; slot.remove(); return; }
+      if (!s || typeof s !== "object") {
+        S.isOperator = false; slot.remove();
+        if (S.local && S.local.op) { delete S.local.op; Store.kvSet("local", S.local).catch(function () {}); }
+        return;
+      }
       S.isOperator = true; lockWithdraw();
+      if (S.local && !S.local.op) { S.local.op = 1; Store.kvSet("local", S.local).catch(function () {}); }   // shorter PIN waits on this device
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
       function mb(x) { return ((+x || 0) / 1048576).toFixed(1) + "MB"; }
       var daily = Array.isArray(s.daily) ? s.daily.slice(-30) : [];
