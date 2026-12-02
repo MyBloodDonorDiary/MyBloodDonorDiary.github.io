@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-Gt4hdIAoZKuBf9BscWTEXyHNDLIu0bZKTizpHpO2CUM='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-JvXOn2okKDXoI9VFzM28V4I4a9MD0vaCdriEEqMlFlI='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#c0243a">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -12,6 +12,9 @@
 <title>나의 헌혈 일기</title>
 <meta name="referrer" content="no-referrer">
 <style>
+/* the hosted page has no outer reset, so hidden elements must be forced hidden here */
+[hidden] { display: none !important; }
+img { max-width: 100%; }
 /* Layout: lock screen card → app with tabs; log view = calendar | day detail (stacks on phones).
    Clinical result-sheet feel: cool neutrals, one blood-red accent, tabular figures for lab values. */
 :root {
@@ -451,6 +454,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=d6249b82a9" defer></script>
+<script src="app.js?v=aff48240f9" defer></script>
 </body>
 </html>

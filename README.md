@@ -8,6 +8,7 @@
 |---|---|
 | `site/` | 실제 사이트 (GitHub Pages로 배포) |
 | `supabase/schema.sql` | 데이터베이스 표와 접근 규칙 (한 번만 실행) |
+| `supabase/unlock.sql` | 계정 PIN·질문으로 새 기기 열기 (schema.sql 다음에 한 번 실행) |
 | `.github/workflows/deploy.yml` | 올릴 때마다 자동 배포 + 글자 인식 엔진(tesseract.js 5.1.1) 추가 |
 
 ## 처음 한 번 설정 (약 20분)
