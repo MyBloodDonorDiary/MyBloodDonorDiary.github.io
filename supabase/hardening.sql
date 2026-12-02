@@ -38,3 +38,7 @@ revoke execute on function public.set_unlock_v2(text,text,integer,text,jsonb,tex
 revoke execute on function public.unlock_with(text,text) from authenticated, anon, public;
 revoke execute on function public.unlock_info() from authenticated, anon, public;
 -- the edge function unlock-pepper is no longer called by the app
+
+-- 2026-12-02: smaller storage. Photos <= 150 KB stored text (app re-encodes to <= 100 KB),
+-- other records <= 32 KB, 15 MB per account, 100 photos, 3000 records.
+-- (full function body: see docs_quota in the live DB / schema.sql with these limits)
