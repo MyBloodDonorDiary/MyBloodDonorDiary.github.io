@@ -3301,7 +3301,7 @@ var Store = (function () {
     var slot = el("div"); v.insertBefore(slot, v.firstChild);
     S.backend.rpc("operator_stats").then(function (s) {
       if (!s || typeof s !== "object") { S.isOperator = false; slot.remove(); return; }
-      S.isOperator = true;
+      S.isOperator = true; lockWithdraw();
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
       function mb(x) { return ((+x || 0) / 1048576).toFixed(1) + "MB"; }
       var daily = Array.isArray(s.daily) ? s.daily.slice(-30) : [];
@@ -3423,11 +3423,19 @@ var Store = (function () {
     var del = fold(S.mode === "cloud" ? "기록 지우기 · 회원 탈퇴" : "기록 지우기", [
       el("button", { class: "btn danger", type: "button", text: "이 기기에서 모든 기록 지우기", onclick: function (e) { armed(e.currentTarget, "정말 지우려면 한 번 더", wipeDevice); } }),
       S.mode === "cloud" ? el("p", { class: "fine", text: "이 기기의 잠금 정보만 지웁니다. 계정에 저장된 기록은 남아 있어 Google 로그인과 PIN으로 다시 열 수 있습니다." }) : el("p", { class: "fine", text: "이 기기의 기록과 잠금 정보를 모두 지웁니다. 되돌릴 수 없습니다." }),
-      S.mode === "cloud" ? el("button", { class: "btn danger", type: "button", text: "회원 탈퇴", onclick: function (e) { armed(e.currentTarget, "탈퇴하면 모든 기록이 지워집니다. 한 번 더 누르기", wipeAll); } }) : null,
+      S.mode === "cloud" ? el("button", { id: "btn-withdraw", class: "btn danger", type: "button", text: "회원 탈퇴", onclick: function (e) { armed(e.currentTarget, "탈퇴하면 모든 기록이 지워집니다. 한 번 더 누르기", wipeAll); } }) : null,
       S.mode === "cloud" ? el("p", { class: "fine", text: "회원 탈퇴를 하면 서버의 모든 기록·사진과 로그인 계정 정보가 즉시 삭제되고 되돌릴 수 없습니다. 필요하면 먼저 일기 내보내기나 백업을 해 두세요." }) : null
     ]);
 
     v.appendChild(el("div", { class: "stat-grid" }, [prof, look, bk, places, links, del]));
+    if (S.isOperator === true) lockWithdraw();
+  }
+  /* operator accounts cannot withdraw (the server refuses too) */
+  function lockWithdraw() {
+    var b = document.getElementById("btn-withdraw"); if (!b) return;
+    var note = b.nextElementSibling;
+    b.replaceWith(el("p", { class: "fine", text: "운영자 계정은 회원 탈퇴를 할 수 없습니다. 탈퇴가 필요하면 먼저 Supabase에서 운영자 목록(operators)에서 이 계정을 빼 주세요." }));
+    if (note && note.classList.contains("fine")) note.remove();
   }
   /* Turn a device-only diary into an account-synced one (link owner only).
      No account vault yet: upload as-is and create a recovery code.
@@ -3789,6 +3797,11 @@ var Store = (function () {
     });
   }
   async function wipeAll() {
+    if (S.mode === "cloud") {
+      var op = S.isOperator === true;
+      if (!op && S.backend.rpc) { try { var st = await S.backend.rpc("operator_stats"); op = !!st && typeof st === "object"; } catch (x) {} }
+      if (op) { S.isOperator = true; lockWithdraw(); toast("운영자 계정은 회원 탈퇴를 할 수 없습니다."); return; }
+    }
     try {
       var cols = ["entries", "photos", "meta"];
       for (var i = 0; i < cols.length; i++) { var l = await S.backend.all(cols[i]); for (var j = 0; j < l.length; j++) await S.backend.del(cols[i], l[j].id); }
