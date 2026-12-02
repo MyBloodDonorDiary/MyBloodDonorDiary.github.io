@@ -607,7 +607,7 @@ var Store = (function () {
   // Only ciphertext ({iv, ct}) and random ids are ever sent. The publishable key is public by design;
   // row-level security limits every row to its owner (auth.uid() = user_id).
   // region: the Supabase project's region, shown in the privacy notice (change it if the project is elsewhere)
-  var SB = { url: "https://jnipwaxqsignewdrqxhp.supabase.co", key: "sb_publishable_l41KBy8fgTJSm_Wxd5vTVg_lhhHawi0", region: "서울 리전" };
+  var SB = { url: "https://jnipwaxqsignewdrqxhp.supabase.co", key: "sb_publishable_l41KBy8fgTJSm_Wxd5vTVg_lhhHawi0", region: "도쿄 리전(일본)" };
   function b64url(bytes) {
     var s = ""; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
     return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
