@@ -3350,22 +3350,37 @@ var Store = (function () {
       S.isOperator = true; lockWithdraw();
       if (S.local && !S.local.op) { S.local.op = 1; Store.kvSet("local", S.local).catch(function () {}); }   // shorter PIN waits on this device
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
-      function mb(x) { return ((+x || 0) / 1048576).toFixed(1) + "MB"; }
+      function mb(x) { return ((+x || 0) / 1048576).toFixed(1); }
+      var g = +s.users || 0, l = +s.local_total || 0, LIMIT = 500;
+      var used = (+s.db_bytes || 0) / 1048576, pct = Math.min(100, used / LIMIT * 100);
+      function row(k, val) { return el("div", { class: "op-row" }, [el("span", { text: k }), el("b", { class: "num", text: val })]); }
+      function card(cls, title, big, unit, rows) {
+        return el("div", { class: "op-card " + cls }, [el("p", { class: "op-k", text: title }),
+          el("p", { class: "op-big num" }, [document.createTextNode(big), el("small", { text: unit })])].concat(rows));
+      }
+      var meter = el("div", { class: "op-meter", role: "img", "aria-label": "DB 사용량 " + mb(s.db_bytes) + "MB / " + LIMIT + "MB" }, [el("span", { style: "width:" + Math.max(1, pct).toFixed(1) + "%" })]);
       var daily = Array.isArray(s.daily) ? s.daily.slice(-30) : [];
       var max = Math.max(1, Math.max.apply(null, daily.map(function (d) { return (+d.n || 0) + (+d.l || 0); })));
-      var bars = el("div", { class: "op-bars", role: "img", "aria-label": "최근 30일 하루 시작 수 (Google 가입 + 로그인 없이 시작)" }, daily.map(function (d) {
-        var t = (+d.n || 0) + (+d.l || 0);
-        return el("span", { class: "op-bar", title: String(d.d) + " · Google " + (+d.n || 0) + "명 · 로그인 없이 " + (+d.l || 0) + "명", style: "height:" + Math.max(2, Math.round(t / max * 100)) + "%" });
+      var bars = el("div", { class: "op-bars", role: "img", "aria-label": "최근 30일 새 이용자 수" }, daily.map(function (d) {
+        var gn = +d.n || 0, ln = +d.l || 0;
+        return el("span", { class: "op-col", title: String(d.d).slice(5) + " · Google " + gn + "명 · 로그인 없이 " + ln + "명" }, [
+          ln ? el("i", { class: "op-l", style: "height:" + (ln / max * 100) + "%" }) : null,
+          gn ? el("i", { class: "op-g", style: "height:" + (gn / max * 100) + "%" }) : null]);
       }));
-      var tiles = [["로그인 없이 시작", n(s.local_total) + "명"], ["로그인 없이 · 7일", n(s.local_7) + "명"], ["로그인 없이 · 30일", n(s.local_30) + "명"], ["Google + 로그인 없이", n((+s.users || 0) + (+s.local_total || 0)) + "명"],
-                   ["전체 가입자", n(s.users) + "명"], ["일기 시작", n(s.with_diary) + "명"], ["최근 7일 가입", n(s.new_7) + "명"], ["최근 30일 가입", n(s.new_30) + "명"],
-                   ["오늘 접속", n(s.active_1) + "명"], ["7일 접속", n(s.active_7) + "명"], ["30일 접속", n(s.active_30) + "명"], ["7일 기록 저장", n(s.synced_7) + "명"],
-                   ["저장된 기록", n(s.entries) + "건"], ["저장된 사진", n(s.photos) + "장"], ["기록 용량", mb(s.bytes)], ["DB 전체 / 무료 한도", mb(s.db_bytes) + " / 500MB"]];
       slot.appendChild(fold("운영자 통계", [
-        el("div", { class: "stats" }, tiles.map(function (t) { return el("div", { class: "stat" }, [el("span", { class: "k", text: t[0] }), el("span", { class: "v num", text: t[1] })]); })),
-        el("p", { class: "small strong", text: "최근 30일 하루 시작 수 (Google 가입 + 로그인 없이)" }), bars,
-        el("div", { class: "row between fine" }, [el("span", { text: daily.length ? String(daily[0].d).slice(5) : "" }), el("span", { text: daily.length ? String(daily[daily.length - 1].d).slice(5) : "" })]),
-        el("p", { class: "fine", text: "운영자 계정에만 보입니다. 기록 내용은 암호화되어 운영자도 볼 수 없고, 숫자만 셉니다. '로그인 없이 시작'은 기기마다 처음 시작할 때 한 번 오는 신호(기기 번호 없음)를 센 대략적인 수입니다(브라우저 데이터를 지우고 다시 시작하면 또 셉니다). 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
+        el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
+          el("p", { class: "op-total num" }, [document.createTextNode(n(g + l)), el("small", { text: "명" })]),
+          el("p", { class: "small muted", text: "Google " + n(g) + "명 · 로그인 없이 " + n(l) + "명" })]),
+        el("div", { class: "op-cards" }, [
+          card("g", "Google 사용자", n(g), "명", [row("최근 7일 새로", "+" + n(s.new_7)), row("오늘 접속", n(s.active_1) + "명"), row("7일 접속", n(s.active_7) + "명")]),
+          card("l", "로그인 없이", n(l), "명", [row("최근 7일 새로", "+" + n(s.local_7)), row("최근 30일 새로", "+" + n(s.local_30))]),
+          card("d", "데이터", mb(s.db_bytes), "MB / " + LIMIT + "MB", [meter, row("기록", n(s.entries) + "건"), row("사진", n(s.photos) + "장")])
+        ]),
+        el("div", { class: "row between" }, [el("p", { class: "small strong", text: "최근 30일 새 이용자" }),
+          el("p", { class: "op-legend small" }, [el("i", { class: "op-g" }), " Google  ", el("i", { class: "op-l" }), " 로그인 없이"])]),
+        bars,
+        el("div", { class: "row between fine" }, [el("span", { text: daily.length ? String(daily[0].d).slice(5).replace("-", ".") : "" }), el("span", { text: "오늘" })]),
+        el("p", { class: "fine", text: "운영자 계정에만 보입니다. 숫자만 세고 기록 내용은 볼 수 없습니다. '로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
       ], false));
     }).catch(function () { slot.remove(); });
   }
