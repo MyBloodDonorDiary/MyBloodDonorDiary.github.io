@@ -1834,7 +1834,7 @@ var Store = (function () {
     var compNotes = [{ t: "연간 " + ne.compYear + "/24회 · " + ne.compLeft + "회 남음" }];
     if (ne.compCapped) compNotes.unshift({ t: "연간 24회가 차서 " + fmtMD(ne.comp) + "부터 (" + gap + ")", warn: true });
     else if (C.diffDays(ne.interval, t) > 0) compNotes.unshift({ t: gap });
-    b.appendChild(el("div", { class: "elig-head" }, [el("h3", { text: "다음 헌혈 가능일" }), el("span", { class: "fine", text: "예약이 아니라 헌혈할 수 있는 날이에요" })]));
+    b.appendChild(el("div", { class: "elig-head" }, [el("h3", { text: "다음 헌혈 가능일" })]));
     var wholeNotes = [{ t: "연간 " + ne.wholeYear + "/5회 · " + ne.wholeLeft + "회 남음" }];
     if (ne.wholeCapped) wholeNotes.unshift({ t: "연간 5회가 차서 " + fmtMD(ne.whole) + "부터 (" + gap + ")", warn: true });
     else if (C.diffDays(ne.interval, t) > 0) wholeNotes.unshift({ t: gap });
