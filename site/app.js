@@ -2243,7 +2243,9 @@ var Store = (function () {
         });
       } }));
     }
-    if (!resv) box.appendChild(section("일기", [el("label", { for: "note", class: "sr", text: "일기" }), note, pg]));
+    // Android browsers list 카메라 / 내 파일 / 파일 instead of the gallery for web pages, so say where the photos are
+    var photoHint = /Android/i.test(navigator.userAgent || "") && (D.photos || []).length < 6 ? el("p", { class: "muted small", text: "갤러리가 목록에 없으면 '파일' → '이미지'(또는 '최근')에서 고르세요." }) : null;
+    if (!resv) box.appendChild(section("일기", [el("label", { for: "note", class: "sr", text: "일기" }), note, pg, photoHint]));
 
     /* donation */
     var donOn = el("input", { type: "checkbox", id: "don-on" });
