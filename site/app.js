@@ -3373,7 +3373,7 @@ var Store = (function () {
       el("div", { class: "row wrap" }, [
         el("button", { class: "btn", type: "button", text: "PIN 바꾸기", onclick: changePin }),
         el("button", { class: "btn", type: "button", text: "찾기 질문 바꾸기", onclick: changeQA }),
-        S.mode === "cloud" && S.settings.rcode ? el("button", { class: "btn", type: "button", text: "복구 코드 보기", onclick: showCode }) : null,
+        S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "복구 코드 보기", onclick: showCode }) : null,
         S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "복구 코드 새로 만들기", onclick: newCode }) : null,
         el("button", { class: "btn", type: "button", text: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } })
       ]),
@@ -3576,6 +3576,14 @@ var Store = (function () {
     });
   }
   function showCode() {
+    if (!S.settings.rcode) {   // accounts made before codes were kept in settings have nothing stored to show
+      openModal("복구 코드", [
+        el("p", { class: "small", text: "이 계정은 복구 코드를 저장하는 기능이 생기기 전에 만들어져서, 보여 드릴 코드가 없습니다. 처음 받은 코드를 적어 두셨다면 그 코드를 그대로 쓰면 됩니다." }),
+        el("p", { class: "small", text: "새로 만들면 예전 코드는 더 이상 통하지 않고, 앞으로는 여기서 언제든 볼 수 있습니다." }),
+        el("button", { class: "btn primary", type: "button", text: "복구 코드 새로 만들기", onclick: function () { closeModal(); newCode(); } })
+      ]);
+      return;
+    }
     askPin("복구 코드 보기", function (raw) {
       C.wipe(raw);
       var code = S.settings.rcode || "";
