@@ -227,7 +227,7 @@ var Core = (function () {
     if (!past.length) return null;
     var last = past[past.length - 1];
     var base = addDays(last.date, waitDays(last.type));
-    var yearAgo = addDays(today, -365);
+    var yearAgo = addDays(today, -366);   // same window as capConflict: a donation leaves the window on day +366
     var compYear = list.filter(function (x) { return capCat(x.type) === "plt" && x.date > yearAgo; });   // 혈장은 횟수 제한 없음
     var wholeYear = list.filter(function (x) { return x.type === "whole" && x.date > yearAgo; });
     // 연간 한도 (별표 1의2): 혈소판·혈소판혈장 성분채혈은 과거 1년 24회, 전혈은 과거 1년 5회 이상이면 불가.
@@ -278,15 +278,16 @@ var Core = (function () {
   }
   /* Fastest path to a donation count, using platelet donations (2-week gap, 24 per year). */
   function fastestDate(days, today, target) {
-    var list = donations(days, today).map(function (x) { return x.date; });
+    var all = donations(days, today);
+    var list = all.map(function (x) { return x.date; });
     var n = list.length;
     if (n >= target) return null;
     var ne = nextEligible(days, today);
     var d = ne ? (ne.comp > today ? ne.comp : today) : today;
-    var hist = list.slice();
+    var hist = all.filter(function (x) { return capCat(x.type) === "plt"; }).map(function (x) { return x.date; });   // only platelet-type donations count toward the 24 cap
     var guard = 0;
     while (n < target && guard++ < 2000) {
-      var yearAgo = addDays(d, -365);
+      var yearAgo = addDays(d, -366);
       var inYear = hist.filter(function (x) { return x > yearAgo; }).length;
       if (inYear >= 24) { var w = hist.filter(function (x) { return x > yearAgo; }); d = addDays(w[w.length - 24], 366); continue; }
       hist.push(d); n++;
@@ -1174,7 +1175,7 @@ var Store = (function () {
     // Korean typed here is turned into the same keys on an English keyboard (한글 → gksrmf).
     // Changing the text while a phone keyboard is still composing breaks the input, so it is
     // converted only when the field is left; the saved answer is always converted the same way.
-    inp.setAttribute("placeholder", "한글로 써도 영문으로 바뀌어 저장돼요");
+    inp.setAttribute("placeholder", "한글로 써도 돼요");
     function conv() { var v = C.toQwerty(inp.value); if (v !== inp.value) inp.value = v; }
     inp.addEventListener("blur", conv);
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) conv(); });
@@ -1201,7 +1202,7 @@ var Store = (function () {
       showLock(el("form", { class: "stack", onsubmit: function (e) {
         e.preventDefault();
         var a = $("p1").value, b = $("p2").value;
-        if (badPin(a)) return setErr("e1", "같거나 연속된 숫자가 아닌 숫자 6자리로 정해 주세요.");
+        if (badPin(a)) return setErr("e1", "같은 숫자 반복(111111)이나 연속 숫자(123456)는 쓸 수 없습니다.");
         if (a !== b) return setErr("e1", "두 PIN이 다릅니다.");
         screenSetup(2, { pin: a, connect: ctx.connect, raw: ctx.raw, nick: nick.value.trim().slice(0, 12) });
       } }, [
@@ -1234,7 +1235,7 @@ var Store = (function () {
         }
         finishConnect(ctx).catch(function () { busy(sb, false); setErr("e2", "연결하지 못했습니다. 다시 시도해 주세요."); });
       } }, [
-        el("h1", { text: "PIN 찾기 질문" }),
+        el("h1", { text: "찾기 질문" }),
         el("p", { class: "muted small", text: "PIN을 잊었을 때 쓰는 질문입니다. 한글로 쳐도 영문 자판 글자로 바뀌어 저장됩니다." }),
         el("div", { class: "field" }, [el("label", { for: "q-sel", text: "질문" }), sel, custom]),
         el("div", { class: "field" }, [el("label", { for: "q-ans", text: "답" }), answerInput("q-ans")]),
@@ -1481,22 +1482,28 @@ var Store = (function () {
   }
 
   /* ---------- privacy notice & consent (required before use, per device) ---------- */
-  var CONSENT_V = 5;
+  var CONSENT_V = 6;   // 6: health data consented separately, right to refuse stated
   function privacySections() {
     return [
       { t: "수집·이용 항목", items: [
         "헌혈 이력: 일자, 종류, 장소, 채혈 기기, 소요시간, 증서번호",
-        "건강 정보(민감정보): 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
         "기타: 일기·사진, 체크리스트, 닉네임, 성별·키·몸무게",
         "Google 로그인을 쓰는 경우: Google 계정 이메일과 계정 식별번호(로그인·동기화에만 사용). Google이 보내는 이름·프로필 사진은 받는 즉시 지우고 저장하지 않습니다.",
-        "이용 목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다." ] },
+        "Google 로그인을 쓰는 경우 서버에 함께 남는 것: 찾기 질문 문구(답은 저장하지 않음), PIN·답·복구 코드로 잠근 열쇠와 확인값, 로그인 기록(접속 IP·브라우저 정보), 기록 건수와 저장 시각·크기",
+        "이용 목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다.",
+        "동의를 거부할 권리가 있습니다. 다만 기록 저장이 이 앱의 기본 기능이라 동의하지 않으면 이용할 수 없습니다." ] },
+      { t: "민감정보(건강정보) 처리", items: [
+        "항목: 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
+        "목적: 검사 수치 변화 확인, 헌혈 전후 몸 상태 기록, 예상 소요시간 산출",
+        "보관: 다른 기록과 똑같이 단말기에서 암호화해 저장하며, 이용자가 지우거나 회원 탈퇴할 때까지 보관합니다.",
+        "이 정보는 입력하지 않아도 됩니다. 동의를 거부할 권리가 있으며, 거부하면 앱을 이용할 수 없습니다." ] },
       { t: "보관 위치 및 보호 조치", items: [
         "암호화: 모든 기록과 사진은 단말기에서 AES-256-GCM으로 암호화한 뒤 저장합니다. 복호화 키와 PIN은 서버로 보내지 않습니다.",
         "로그인 없이 쓰는 경우: 단말기의 브라우저 저장소에만 보관하며 서버로 보내지 않습니다.",
-        "Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(" + Store.SB.region + ")에 보관합니다. 운영자는 이메일, 가입·접속 시각, 기록 건수와 각 기록의 저장 시각은 볼 수 있지만 기록 내용(날짜·수치·일기·사진)은 볼 수 없습니다.",
-        "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 단말기 고유 키와 PIN이 모두 있어야 복호화되며, 연속 오류 시 입력이 일시 제한됩니다.",
+        "Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(" + Store.SB.region + ")에 보관합니다. 운영자는 이메일, 가입·접속 시각, 기록 건수와 각 기록의 저장 시각은 볼 수 있지만 기록 내용(날짜·수치·일기·사진)은 암호문이라 그대로는 볼 수 없습니다(아래 잔존 위험 참고).",
+        "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 이 기기에서는 단말기 고유 키와 PIN이 모두 있어야 열리고, Google 로그인을 쓰면 다른 기기에서도 같은 Google 계정과 PIN으로 열립니다. 연속 오류 시 입력이 일시 제한됩니다.",
         "자동 잠금: 설정한 시간이 지나면 잠기고 화면의 복호화된 정보를 삭제합니다.",
-        "보유 기간: 이용자가 '회원 탈퇴'를 할 때까지 보관하며, 탈퇴하면 기록과 로그인 계정 정보를 즉시 파기합니다." ] },
+        "보유 기간: 이용자가 '회원 탈퇴'를 할 때까지 보관하며, 탈퇴하면 기록과 로그인 계정 정보를 즉시 파기합니다. 다만 서버 업체(Supabase)의 장애 대비 백업에는 업체가 정한 보관 기간 동안 암호문 상태로 남았다가 자동으로 지워집니다." ] },
       { t: "외부 전송(제3자 제공) 가능성", items: [
         "결과지 사진 읽기: 단말기 안에서만 글자를 인식하며, 사진은 어디로도 보내지 않고 저장하지도 않습니다.",
         "Google 로그인: 로그인 과정에서 Google과 Supabase가 이메일 등 계정 정보를 처리합니다.",
@@ -1508,7 +1515,7 @@ var Store = (function () {
       { t: "잔존 위험 및 이용자 유의사항", items: [
         "공용·공유 단말기에서 사용하지 마십시오. 잠금이 해제된 단말기에서는 개발자 도구를 통한 PIN 대입 공격을 완전히 막을 수 없습니다.",
         "악성코드에 감염된 단말기나 화면 노출(어깨너머 보기)로 인한 정보 유출은 앱이 방지할 수 없습니다.",
-        "Google 로그인을 쓰면 다른 기기에서 같은 PIN으로 열 수 있도록 PIN 확인값과 PIN으로 잠근 열쇠를 서버에 둡니다(PIN 자체는 저장하지 않음). 이 값은 데이터베이스 밖에 따로 둔 비밀값과 섞여 있고 틀린 시도는 10번으로 제한되지만, 데이터베이스와 그 비밀값이 함께 유출되면 6자리 PIN은 대입으로 풀릴 수 있습니다.",
+        "Google 로그인을 쓰면 다른 기기에서 같은 PIN으로 열 수 있도록 PIN 확인값과 PIN으로 잠근 열쇠를 서버에 둡니다(PIN 자체는 저장하지 않음). 이 값은 데이터베이스 밖에 따로 둔 비밀값과 섞여 있고 틀린 시도는 10번으로 제한되지만, 데이터베이스와 그 비밀값이 함께 유출되거나, 둘을 모두 관리하는 운영자가 악용하면 6자리 PIN은 대입으로 풀릴 수 있습니다. 이 위험이 걱정되면 로그인 없이 이 기기에만 저장해 쓰십시오.",
         "복구 코드는 PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 예비 수단입니다. 유출되지 않도록 별도로 보관하십시오.",
         "앱은 운영자가 갱신할 수 있으며, 갱신된 코드가 단말기에서 실행됩니다. 이 주소(" + location.host + ")로만 접속하십시오.",
         "로그인 없이 쓰는 경우, 브라우저 데이터 삭제나 단말기 분실·초기화 시 기록이 소실됩니다. 정기적으로 암호화 백업을 해 두십시오.",
@@ -1566,8 +1573,8 @@ var Store = (function () {
     ]));
   }
   async function needConsent() {
-    // Asked once per device: any stored consent, or a device that is already set up, counts.
-    try { var c = await Store.kvGet("consent"); if (c && c.v) return false; var l = await Store.kvGet("local"); return !(l && l.wrapP); } catch (e) { return true; }
+    // Asked once per device and again whenever CONSENT_V goes up.
+    try { var c = await Store.kvGet("consent"); return !(c && c.v >= CONSENT_V); } catch (e) { return true; }   // asked again when the notice changes
   }
 
   /* ---------- throttle ---------- */
@@ -1735,7 +1742,7 @@ var Store = (function () {
     showLock(el("form", { class: "stack", onsubmit: async function (e) {
       e.preventDefault();
       var a = $("n1").value, b = $("n2").value;
-      if (badPin(a)) return setErr("en", "같거나 연속된 숫자가 아닌 숫자 6자리로 정해 주세요.");
+      if (badPin(a)) return setErr("en", "같은 숫자 반복(111111)이나 연속 숫자(123456)는 쓸 수 없습니다.");
       if (a !== b) return setErr("en", "두 PIN이 다릅니다.");
       if (!pending.raw) { if (opt.connect) screenConnect(); else screenUnlock(); return; }
       var btn = this.querySelector("button[type=submit]"); busy(btn, true, "저장 중…");
@@ -2080,7 +2087,7 @@ var Store = (function () {
     var b = $("banner"); if (!b) return;
     clear(b);
     var t = today();
-    var resv = C.reservations(S.days, t);
+    var resv = C.reservations(S.days, C.addDays(t, -1));   // today's booking still shows until the day is over
     var ne = C.nextEligible(S.days, t);
     resv.forEach(function (r, idx) {
       var dd = C.diffDays(r.date, t), tm = r.rec.don.time || "";
@@ -2094,11 +2101,12 @@ var Store = (function () {
         xb,
         el("span", { class: "k", text: dd === 1 ? "내일 헌혈 예약이 있어요" : dd === 0 ? "오늘 헌혈 예약" : "다가오는 헌혈 예약" }),
         el("span", { class: "v", text: fmtMD(r.date) + (tm ? " " + tm : "") + " · " + C.TYPES[r.type].label }),
-        el("span", { class: "s", text: (r.rec.don.place || "장소 미정") + " · D-" + dd }),
+        el("span", { class: "s", text: (r.rec.don.place || "장소 미정") + (dd === 0 ? " · 오늘" : " · D-" + dd) }),
+        dd === 0 ? el("p", { class: "small", text: "다녀오셨다면 그대로 두면 헌혈 기록이 됩니다. 못 갔다면 × 를 눌러 예약을 취소해 주세요." }) : null,
         soon ? el("ul", { class: "small notice-list" }, CAUTIONS.map(function (c) { return el("li", { text: c }); })) : null,
         el("div", { class: "row" }, [
           el("button", { type: "button", class: "btn small", text: "캘린더에 추가", onclick: function () { openCalendar(r); } }),
-          ne && r.date < (C.TYPES[r.type].comp ? ne.comp : ne.whole) ? el("span", { class: "warn small", text: "아직 헌혈 가능일 전이에요" }) : null
+          ne && dd > 0 && r.date < (r.type === "plasma" ? ne.plasma : C.TYPES[r.type].comp ? ne.comp : ne.whole) ? el("span", { class: "warn small", text: "아직 헌혈 가능일 전이에요" }) : null
         ])
       ]));
     });
@@ -2171,7 +2179,7 @@ var Store = (function () {
         d > 0 ? el("button", { type: "button", class: "link small", text: "캘린더에 추가", onclick: function () { openCalendar({ date: date, avail: kind }); } }) : null
       ]));
     }
-    var gap = "간격 기준 " + fmtMD(ne.interval) + " (" + (ne.last.type === "whole" ? "전혈 뒤 8주" : "성분 뒤 2주") + ")";
+    var gap = "간격 기준 " + fmtMD(ne.interval) + " · " + (ne.last.type === "whole" ? "전혈 뒤 8주" : "성분 뒤 2주");
     var compNotes = [{ t: "연간 혈소판 " + ne.compYear + "/24회 · " + ne.compLeft + "회 남음" }];
     if (ne.compCapped) compNotes.unshift({ t: "연간 24회가 차서 " + fmtMD(ne.comp) + "부터 (" + gap + ")", warn: true });
     else if (C.diffDays(ne.interval, t) > 0) compNotes.unshift({ t: gap });
@@ -2204,7 +2212,7 @@ var Store = (function () {
   async function cancelReservation(date) {
     var rec = S.days[date]; if (!rec) return;
     var r = clone(rec); r.don = null;
-    var empty = !r.note && !(r.photos || []).length && !Object.keys(r.labs || {}).length && !Object.keys(r.vit || {}).length && !Object.keys(r.check || {}).length;
+    var empty = !r.note && !(r.photos || []).length && !Object.keys(r.labs || {}).length && !Object.keys(r.vit || {}).length;
     try {
       if (empty) await deleteDay(date); else await saveDay(r);
       if (S.selected === date) { S.draft = null; S.dirty = false; }
@@ -2223,7 +2231,8 @@ var Store = (function () {
   }
   function openCalendar(o) {
     var title, details = "", time = "";
-    if (o.avail) title = "헌혈 " + o.avail.replace(" 가능일", "") + " 가능";
+    if (o.avail) title = o.avail + " 헌혈 가능일";   // e.g. "성분헌혈 헌혈 가능일" reads badly, so trim a doubled word below
+    if (o.avail) title = title.replace("헌혈 헌혈", "헌혈").replace("모두 헌혈", "모두");
     else {
       title = "헌혈 예약 (" + C.TYPES[o.type].label + ")";
       time = o.rec.don.time || "";
@@ -2355,7 +2364,7 @@ var Store = (function () {
     (D.photos || []).forEach(function (pid, idx) {
       var img = el("img", { alt: "사진 " + (idx + 1) });
       photoUrl(pid).then(function (u) { if (u) img.src = u; }).catch(function () {});
-      pg.appendChild(el("div", { class: "photo" }, [img, el("button", { type: "button", class: "x", "aria-label": "사진 빼기", text: "×", onclick: function () { D.photos.splice(idx, 1); D._removed = (D._removed || []).concat([pid]); touch(); renderDetail(); } })]));
+      pg.appendChild(el("div", { class: "photo" }, [img, el("button", { type: "button", class: "x", "aria-label": "사진 지우기", text: "×", onclick: function () { D.photos.splice(idx, 1); D._removed = (D._removed || []).concat([pid]); touch(); renderDetail(); } })]));
     });
     if ((D.photos || []).length < 6) {
       pg.appendChild(el("button", { type: "button", class: "add-photo", text: "＋ 사진", onclick: function () {
@@ -2588,7 +2597,7 @@ var Store = (function () {
     delete rec.vit.place;   // no longer asked
     ["labs", "vit"].forEach(function (k) { Object.keys(rec[k]).forEach(function (x) { if (rec[k][x] === "" || !isFinite(+rec[k][x])) delete rec[k][x]; }); });
     if (rec.don && rec.don.place) rememberPlace(rec.don.place);
-    var empty = !rec.don && !rec.note && !rec.photos.length && !Object.keys(rec.labs).length && !Object.keys(rec.vit).length && !Object.keys(rec.check).length;
+    var empty = !rec.don && !rec.note && !rec.photos.length && !Object.keys(rec.labs).length && !Object.keys(rec.vit).length;   // checklist ticks alone (no donation) are not a record
     try {
       if (empty) { if (S.ids[rec.date]) await deleteDay(rec.date); }
       else await saveDay(rec);
@@ -2728,7 +2737,7 @@ var Store = (function () {
       el("button", { class: "btn", type: "button", text: "예상 시간 탭에서 자세히 보기", onclick: function () { closeModal(); go("time"); } })
     ]);
   }
-  var PROCS = [["p1", "혈소판"], ["plasma", "혈장"], ["pp", "다종 (혈소판+혈장)"]];
+  var PROCS = [["p1", "혈소판"], ["plasma", "혈장"], ["pp", "혈소판혈장"]];
   function fbox(top, val, sub, cls) {
     return el("div", { class: "fbox" + (cls ? " " + cls : "") }, [el("span", { class: "fk", text: top }), el("span", { class: "fv num", text: val }), sub ? el("span", { class: "fs", text: sub }) : null]);
   }
@@ -3228,7 +3237,7 @@ var Store = (function () {
     } else medal.appendChild(el("p", { class: "small", text: "최고명예대장을 넘었습니다. 감사합니다." }));
     medal.appendChild(el("ol", { class: "medals" }, MEDALS.map(function (m) {
       var cls = total >= m.n ? "got m" + m.n : nextM && m.n === nextM.n ? "next m" + m.n : "";
-      return el("li", { class: cls }, [el("span", { class: "mn num", text: m.n + "회" }), el("span", { class: "ml", text: m.n === 300 ? "최고 명예대장" : m.label }), total >= m.n ? el("span", { class: "fine", text: "달성" }) : null]);
+      return el("li", { class: cls }, [el("span", { class: "mn num", text: m.n + "회" }), el("span", { class: "ml", text: m.n === 300 ? "최고\u200b명예대장" : m.label }), total >= m.n ? el("span", { class: "fine", text: "달성" }) : null]);
     })));
     medal.appendChild(el("p", { class: "fine", text: "대한적십자사 헌혈유공장 기준 (은장 30회 · 금장 50회 · 명예장 100회 · 명예대장 200회 · 최고명예대장 300회)" }));
 
@@ -3259,7 +3268,7 @@ var Store = (function () {
       el("p", { class: "small", text: "헌혈할 때마다 1장씩 받는 것으로 계산합니다. 기부하거나 사용한 만큼 적어 두세요." })]);
     var kind = el("select", { id: "cl-kind" }, [el("option", { value: "donate", text: "기부" }), el("option", { value: "use", text: "사용" }), el("option", { value: "adjust", text: "보유 수 맞추기(+/-)" })]);
     var num = el("input", { type: "number", id: "cl-n", inputmode: "numeric", step: "1", value: "1" });
-    var memo = el("input", { type: "text", id: "cl-memo", maxlength: "80", placeholder: "예: 소아암 환우 단체" });
+    var memo = el("input", { type: "text", id: "cl-memo", maxlength: "80", placeholder: "예: 기부처" });
     ce.appendChild(el("div", { class: "grid3" }, [
       el("div", { class: "field" }, [el("label", { for: "cl-kind", text: "구분" }), kind]),
       el("div", { class: "field" }, [el("label", { for: "cl-n", text: "장수" }), num]),
@@ -3419,11 +3428,12 @@ var Store = (function () {
     ]);
 
     /* delete */
-    var del = fold(S.mode === "cloud" ? "기록 지우기 · 회원 탈퇴" : "기록 지우기", [
+    var del = S.mode === "cloud" ? fold("회원 탈퇴", [   // signing this device out lives under 백업과 내보내기 → 로그아웃
+      el("button", { id: "btn-withdraw", class: "btn danger", type: "button", text: "회원 탈퇴", onclick: function (e) { armed(e.currentTarget, "탈퇴하면 모든 기록이 지워집니다. 한 번 더 누르기", wipeAll); } }),
+      el("p", { class: "fine", text: "회원 탈퇴를 하면 서버의 모든 기록·사진과 로그인 계정 정보가 즉시 삭제되고 되돌릴 수 없습니다. 필요하면 먼저 일기 내보내기나 백업을 해 두세요." })
+    ]) : fold("기록 지우기", [
       el("button", { class: "btn danger", type: "button", text: "이 기기에서 모든 기록 지우기", onclick: function (e) { armed(e.currentTarget, "정말 지우려면 한 번 더", wipeDevice); } }),
-      S.mode === "cloud" ? el("p", { class: "fine", text: "이 기기의 잠금 정보만 지웁니다. 계정에 저장된 기록은 남아 있어 Google 로그인과 PIN으로 다시 열 수 있습니다." }) : el("p", { class: "fine", text: "이 기기의 기록과 잠금 정보를 모두 지웁니다. 되돌릴 수 없습니다." }),
-      S.mode === "cloud" ? el("button", { id: "btn-withdraw", class: "btn danger", type: "button", text: "회원 탈퇴", onclick: function (e) { armed(e.currentTarget, "탈퇴하면 모든 기록이 지워집니다. 한 번 더 누르기", wipeAll); } }) : null,
-      S.mode === "cloud" ? el("p", { class: "fine", text: "회원 탈퇴를 하면 서버의 모든 기록·사진과 로그인 계정 정보가 즉시 삭제되고 되돌릴 수 없습니다. 필요하면 먼저 일기 내보내기나 백업을 해 두세요." }) : null
+      el("p", { class: "fine", text: "이 기기의 기록과 잠금 정보를 모두 지웁니다. 되돌릴 수 없습니다." })
     ]);
 
     v.appendChild(el("div", { class: "stat-grid" }, [prof, look, bk, places, links, del]));
@@ -3463,10 +3473,10 @@ var Store = (function () {
         kids.push(el("p", { class: "small", text: "다른 기기에서 이미 동기화 중인 기록이 있습니다. 그 기기에서 받은 복구 코드를 넣으면 이 기기 기록을 합칩니다(같은 날짜는 계정 쪽 기록을 남깁니다)." }));
         kids.push(el("div", { class: "field" }, [el("label", { for: "sc", text: "복구 코드" }), code]));
       } else kids.push(el("p", { class: "small", text: "이 기기 기록을 암호화된 채로 계정 공간에 올리고, 새 복구 코드를 만듭니다. 다른 기기는 이 코드로 연결합니다." }));
-      if (S.local.q) kids.push(el("div", { class: "field" }, [el("label", { for: "sa", text: "PIN 찾기 질문: " + S.local.q }), ans]));
+      if (S.local.q) kids.push(el("div", { class: "field" }, [el("label", { for: "sa", text: "찾기 질문: " + S.local.q }), ans]));
       kids.push(err, go);
       openModal("휴대폰·PC 동기화", kids);
-      go.addEventListener("click", async function () {
+      go.addEventListener("click", async function () { err.textContent = "";
         busy(go, true, "옮기는 중…");
         try {
           var a = C.normAnswer(ans.value);
@@ -3513,7 +3523,7 @@ var Store = (function () {
             openModal("복구 코드", [el("p", { class: "small", text: "다른 기기에서 이 링크를 열면 이 코드를 한 번 넣어 연결합니다. 꼭 적어 두세요." }),
               el("div", { class: "row" }, [out, el("button", { class: "btn", type: "button", text: "복사", onclick: function () { copyText(newCode, out); } })]),
               el("button", { class: "btn primary", type: "button", text: "적어 두었어요", onclick: function () { closeModal(); endSession(); boot(); } })]);
-          } else { toast(moved + "일치 기록을 합쳤습니다. 다시 열면 동기화가 켜집니다.", 5000); endSession(); boot(); }
+          } else { toast(moved + "건의 기록을 합쳤습니다. 다시 열면 동기화가 켜집니다.", 5000); endSession(); boot(); }
         } catch (e) { busy(go, false); err.textContent = e && e.code === "exists" ? "다른 기기가 방금 동기화를 켰습니다. 창을 닫고 다시 시도하면 그 기록과 합칩니다." : vault && vault.wrapR ? "복구 코드 또는 질문 답이 맞지 않습니다." : "옮기지 못했습니다. 질문 답을 확인하고 다시 시도해 주세요."; }
       });
     });
@@ -3537,14 +3547,15 @@ var Store = (function () {
   function askPin(title, cb) {
     var inp = el("input", { type: "password", inputmode: "numeric", maxlength: "6", autocomplete: "off", id: "ap", class: "pin" });
     var err = el("p", { class: "err", role: "alert" });
-    openModal(title, [el("div", { class: "field" }, [el("label", { for: "ap", text: "지금 PIN" }), inp]), err,
-      el("button", { class: "btn primary", type: "button", text: "확인", onclick: async function (e) {
-        var b = e.currentTarget;
+    var go = el("button", { class: "btn primary", type: "button", text: "확인", onclick: async function (e) {
+        var b = e.currentTarget; err.textContent = "";
         if (await throttled2(err)) return;
         busy(b, true, "확인 중…");
         try { var raw = await C.openLocalWrap(S.deviceKey, S.local.wrapP, inp.value, "pin"); await clearFails(); cb(raw, inp.value); }
-        catch (x) { busy(b, false); await addFail(); err.textContent = "PIN이 맞지 않습니다."; }
-      } })]);
+        catch (x) { busy(b, false); await addFail(); err.textContent = "PIN이 맞지 않습니다."; inp.value = ""; inp.focus(); }
+      } });
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (!go.disabled) go.click(); } });
+    openModal(title, [el("div", { class: "field" }, [el("label", { for: "ap", text: "현재 PIN" }), inp]), err, go]);
     setTimeout(function () { inp.focus(); }, 30);
   }
   async function throttled2(errEl) {
@@ -3559,7 +3570,7 @@ var Store = (function () {
       var err = el("p", { class: "err", role: "alert" });
       openModal("새 PIN", [el("div", { class: "field" }, [el("label", { for: "np1", text: "새 PIN 6자리" }), a]), el("div", { class: "field" }, [el("label", { for: "np2", text: "한 번 더" }), b]), pinMatch(a, b), err,
         el("button", { class: "btn primary", type: "button", text: "바꾸기", onclick: async function () {
-          if (badPin(a.value)) { err.textContent = "같거나 연속된 숫자가 아닌 6자리로 정해 주세요."; return; }
+          if (badPin(a.value)) { err.textContent = "같은 숫자 반복(111111)이나 연속 숫자(123456)는 쓸 수 없습니다."; return; }
           if (a.value !== b.value) { err.textContent = "두 PIN이 다릅니다."; return; }
           var synced = S.mode === "cloud" && S.backend.rpc ? await setAccountSecret(S.backend, "pin", a.value, raw) : false;
           if (synced) S.local.acct = 1;
@@ -3644,7 +3655,7 @@ var Store = (function () {
         el("p", { class: "warn small", text: "이 파일은 암호화되지 않습니다. 건강 정보가 들어 있으니 공용 PC나 메신저에 두지 마세요. 다른 기기로 옮길 때는 '백업 만들기'를 쓰세요." }),
         err, go
       ]);
-      go.addEventListener("click", async function () {
+      go.addEventListener("click", async function () { err.textContent = "";
         var a = "0000-00-00", b = "9999-99-99";
         if (range.value === "year") { a = y + "-01-01"; b = y + "-12-31"; }
         if (range.value === "custom") {
@@ -3720,7 +3731,7 @@ var Store = (function () {
         el("div", { class: "field" }, [el("label", { for: "bp1", text: "백업 비밀번호" }), p1]),
         el("div", { class: "field" }, [el("label", { for: "bp2", text: "한 번 더" }), p2]), err, go
       ]);
-      go.addEventListener("click", async function () {
+      go.addEventListener("click", async function () { err.textContent = "";
         var pw = backupPwd(p1.value);
         if (pw.length < 8) { err.textContent = "8자 이상으로 정해 주세요."; return; }
         if (pw !== backupPwd(p2.value)) { err.textContent = "두 비밀번호가 다릅니다."; return; }
@@ -3762,7 +3773,7 @@ var Store = (function () {
       el("p", { class: "fine", text: "이미 있는 날짜의 기록은 그대로 두고, 없는 날짜만 추가합니다. 예전 백업은 복구 코드를 넣으세요." }),
       err, go
     ]);
-    go.addEventListener("click", async function () {
+    go.addEventListener("click", async function () { err.textContent = "";
       busy(go, true, "불러오는 중…");
       try {
         var obj = JSON.parse(fileText || pasted.value);
@@ -3791,7 +3802,7 @@ var Store = (function () {
           rc.photos = (rc.photos || []).map(function (p) { return photoMap[p]; }).filter(Boolean);
           try { await saveDay(rc); added++; } catch (x) {}
         }
-        closeModal(); toast(added + "일치 기록을 불러왔습니다", 4000); refresh(true);
+        closeModal(); toast(added ? added + "건의 기록을 불러왔습니다" : "새로 추가된 기록이 없습니다. 이미 있는 날짜는 건너뜁니다.", 4000); refresh(true);
       } catch (x) { busy(go, false); err.textContent = x && x.message === "format" ? "나의 헌혈 일기 백업이 아닙니다." : "비밀번호(또는 복구 코드)가 맞지 않거나 백업이 손상되었습니다."; }
     });
   }
