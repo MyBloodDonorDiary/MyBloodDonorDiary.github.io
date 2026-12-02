@@ -2131,7 +2131,8 @@ var Store = (function () {
     });
     /* whole blood: where recovery stands, from the donation until whole blood is allowed again */
     var neW = C.nextEligible(S.days, t);
-    var wr = C.wholeRecovery(S.days, t, neW && neW.whole);
+    // 8 weeks after the whole-blood donation; longer only when the yearly whole-blood cap holds the next one back
+    var wr = C.wholeRecovery(S.days, t, neW && neW.wholeCapped ? neW.whole : null);
     if (wr) {
       var st = wr.stages[wr.stage];
       var track = el("div", { class: "rec-track", role: "img", "aria-label": "전혈 후 " + wr.day + "일째, 56일 중" }, wr.stages.slice(0, 4).map(function (s, i) {
