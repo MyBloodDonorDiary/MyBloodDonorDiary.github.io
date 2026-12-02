@@ -2180,9 +2180,7 @@ var Store = (function () {
     if (ne.wholeCapped) wholeNotes.unshift({ t: "연간 5회가 차서 " + fmtMD(ne.whole) + "부터 (" + gap + ")", warn: true });
     else if (C.diffDays(ne.interval, t) > 0) wholeNotes.unshift({ t: gap });
     // the whole-blood date only matters for 8 weeks after a whole-blood donation
-    var wholeList = C.donations(S.days, t).filter(function (x) { return x.type === "whole"; });
-    var lastWhole = wholeList.length ? wholeList[wholeList.length - 1] : null;
-    var showWhole = !!lastWhole && C.diffDays(t, lastWhole.date) <= 56;
+    var showWhole = recentWhole(t);
     if (!showWhole) {
       var oc = card(ne.compCapped ? "혈소판·혈소판혈장" : "성분헌혈", ne.comp, compNotes, ne.compCapped);
       if (oc) b.appendChild(oc);
@@ -2249,8 +2247,10 @@ var Store = (function () {
     var first = new Date(S.view.y, S.view.m, 1), t = today();
     var neC = C.nextEligible(S.days, t), okDays = {};
     if (neC) {
-      if (neC.comp > t) okDays[neC.comp] = neC.comp === neC.whole ? "가능" : "성분";
-      if (neC.whole > t && neC.whole !== neC.comp) okDays[neC.whole] = "전혈";
+      // the whole-blood day is marked only for 8 weeks after a whole-blood donation
+      var rw = recentWhole(t);
+      if (neC.comp > t) okDays[neC.comp] = !rw || neC.comp === neC.whole ? "가능" : "성분";
+      if (rw && neC.whole > t && neC.whole !== neC.comp) okDays[neC.whole] = "전혈";
     }
     var start = new Date(S.view.y, S.view.m, 1 - first.getDay());
     for (var i = 0; i < 42; i++) {
@@ -2300,6 +2300,12 @@ var Store = (function () {
     drawMonths();
   }
 
+  // a whole-blood donation within the last 8 weeks (the only time the whole-blood date is worth showing)
+  function recentWhole(t) {
+    var list = C.donations(S.days, t).filter(function (x) { return x.type === "whole"; });
+    var last = list.length ? list[list.length - 1] : null;
+    return !!last && C.diffDays(t, last.date) <= 56;
+  }
   function blankDay(date) { return { date: date, don: null, note: "", photos: [], labs: {}, vit: {}, check: {}, after: {} }; }
   function selectDate(s, scroll) {
     if (S.dirty && s !== S.selected) { toast("저장하지 않은 내용이 있습니다. 저장하거나 '되돌리기'를 눌러 주세요."); return; }
@@ -2589,7 +2595,7 @@ var Store = (function () {
       for (var i = 0; i < removed.length; i++) { try { await S.backend.del("photos", removed[i]); } catch (e) {} }
       S.draft = null; S.dirty = false;
       var ne = C.nextEligible(S.days, today());
-      toast(rec.don && ne && rec.date <= today() ? "저장했습니다. 다음 성분헌혈 " + fmtMD(ne.comp) + " · 전혈 " + fmtMD(ne.whole) : "저장했습니다", 4500);
+      toast(rec.don && ne && rec.date <= today() ? "저장했습니다. 다음 헌혈 가능일 " + fmtMD(ne.comp) + (recentWhole(today()) && ne.whole !== ne.comp ? " · 전혈 " + fmtMD(ne.whole) : "") : "저장했습니다", 4500);
       refresh(true);
     } catch (e) {
       toast(e && e.code === "quota_exceeded" ? "저장 공간이 가득 찼습니다. 오래된 사진을 지워 주세요." : "저장하지 못했습니다. 연결을 확인하고 다시 눌러 주세요.");
