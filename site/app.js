@@ -988,7 +988,9 @@ var Store = (function () {
     emi: "https://emi.bloodinfo.net/login.do",
     home: "https://www.bloodinfo.net/",
     redconnect: "https://apps.apple.com/kr/app/id1481548384",
-    redconnectAnd: "https://play.google.com/store/search?q=%EB%A0%88%EB%93%9C%EC%BB%A4%EB%84%A5%ED%8A%B8&c=apps"
+    redconnectAnd: "https://play.google.com/store/apps/details?id=com.sk.redconnect",
+    // Android: open the installed app; Chrome falls back to the Play Store page when it can't
+    redconnectIntent: "intent://#Intent;package=com.sk.redconnect;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.sk.redconnect;end"
   };
   var MEDALS = [
     { n: 30, label: "은장" }, { n: 50, label: "금장" }, { n: 100, label: "명예장" },
@@ -1075,6 +1077,13 @@ var Store = (function () {
   function toast(msg, ms) {
     var t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, ms || 3000);
+  }
+  function redconnectLinks() {
+    var ua = navigator.userAgent || "";
+    var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (/Android/i.test(ua)) return [el("a", { href: LINKS.redconnectIntent, class: "btn", text: "레드커넥트 열기 ↗" })];   // same tab: the intent hands off to the app
+    if (ios) return [extLink(LINKS.redconnect, "레드커넥트 열기 ↗", "btn")];   // App Store shows 열기 when it's installed
+    return [extLink(LINKS.redconnect, "레드커넥트 (아이폰) ↗", "btn"), extLink(LINKS.redconnectAnd, "레드커넥트 (안드로이드) ↗", "btn")];
   }
   function extLink(href, text, cls) {
     return el("a", { href: href, target: "_blank", rel: "noopener noreferrer", class: cls || "link", text: text });
@@ -1609,6 +1618,7 @@ var Store = (function () {
     bumpIdle();
     migrateV1().catch(function () {});
     if (S.local && !S.local.nick && !S.local.nickAsked) setTimeout(function () { if (S.unlocked) askNickname(); }, 400);
+    setTimeout(function () { shrinkOldPhotos().catch(function () {}); }, 5000);
   }
 
   /* The first version kept records unencrypted in IndexedDB "blood-diary".
@@ -1786,13 +1796,37 @@ var Store = (function () {
       img.src = url;
     });
   }
-  async function storePhoto(file) {
-    var tries = [[1280, 0.78], [1024, 0.72], [800, 0.7], [640, 0.65]], blob = null;
+  /* Photos are kept small: server space is shared by everyone. ~60 KB is plenty for a phone screen. */
+  var PHOTO_GOAL = 60 * 1024, PHOTO_MAX = 100 * 1024;
+  async function smallJpeg(file) {
+    var tries = [[1024, 0.6], [900, 0.55], [760, 0.5], [640, 0.45], [520, 0.42]], blob = null;
     for (var i = 0; i < tries.length; i++) {
       blob = await resizeToJpeg(file, tries[i][0], tries[i][1]); // re-encoding drops EXIF (location etc.)
-      if (blob.size < 175 * 1024) break;
+      if (blob.size <= PHOTO_GOAL) break;
     }
-    if (blob.size > 185 * 1024) throw new Error("too_big");
+    return blob;
+  }
+  /* one pass per account: photos saved before the size cut are shrunk in the background */
+  async function shrinkOldPhotos() {
+    if (!S.unlocked || !S.settings || S.settings.photoV >= 2) return;
+    var list = await S.backend.all("photos");
+    for (var i = 0; i < list.length; i++) {
+      if (!S.unlocked) return;
+      var it = list[i];
+      if (!it.body || !it.body.ct || it.body.ct.length < PHOTO_MAX * 1.4) continue;   // ct is base64 text
+      var bytes = await C.open(S.key, it.body, "photos/" + it.id);
+      var blob = await smallJpeg(new Blob([bytes], { type: "image/jpeg" }));
+      if (blob.size >= bytes.length || blob.size > PHOTO_MAX) continue;
+      var box = await C.seal(S.key, new Uint8Array(await blob.arrayBuffer()), "photos/" + it.id);
+      if (!S.unlocked) return;
+      await S.backend.put("photos", it.id, { iv: box.iv, ct: box.ct });
+      if (S.photoUrls[it.id]) { URL.revokeObjectURL(S.photoUrls[it.id]); delete S.photoUrls[it.id]; }
+    }
+    S.settings.photoV = 2; await saveSettings();
+  }
+  async function storePhoto(file) {
+    var blob = await smallJpeg(file);
+    if (blob.size > PHOTO_MAX) throw new Error("too_big");
     var bytes = new Uint8Array(await blob.arrayBuffer());
     var id = newId();
     var box = await C.seal(S.key, bytes, "photos/" + id);
@@ -3254,7 +3288,7 @@ var Store = (function () {
 
     /* links */
     var links = fold("바로 가기", [
-      el("div", { class: "row wrap" }, [extLink(LINKS.emi, "전자문진 ↗", "btn"), extLink(LINKS.redconnect, "레드커넥트 (아이폰) ↗", "btn"), extLink(LINKS.redconnectAnd, "레드커넥트 (안드로이드) ↗", "btn")])
+      el("div", { class: "row wrap" }, [extLink(LINKS.emi, "전자문진 ↗", "btn"), ].concat(redconnectLinks()))
     ]);
 
     /* delete */
