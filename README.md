@@ -30,18 +30,18 @@
 ### 3. GitHub — 사이트 올리기
 > **보안상 중요:** 같은 `아이디.github.io` 주소 아래의 다른 사이트는 이 앱과 같은 "출처"로 취급되어 기기에 저장된 잠금 정보에 접근할 수 있습니다.
 > 그래서 **이 앱만 올리는 전용 조직(Organization)**을 만드는 것을 권장합니다.
-> 예: 조직 이름 `my-blood-diary` → 저장소 이름 `my-blood-diary.github.io` → 주소 `https://my-blood-diary.github.io/`
+> 이 앱: 조직 `MyBloodDonorDiary` → 저장소 `MyBloodDonorDiary.github.io` → 주소 `https://myblooddonordiary.github.io/`
 > (GitHub 오른쪽 위 + → New organization → Free. 개인 계정 아래 다른 GitHub Pages 사이트가 없다면 개인 계정도 괜찮습니다.)
 
 1. 위 전용 조직에서 새 저장소 만들기 (Public)
 2. 이 폴더의 파일을 모두 올리기 (Add file → Upload files)
    - `.github` 폴더가 안 보이면: Add file → **Create new file** → 이름에 `.github/workflows/deploy.yml` 입력 → 내용 붙여 넣기
 3. **Settings → Pages → Source: GitHub Actions**
-4. **Actions** 탭에서 Deploy가 초록색이 되면 완료 → 주소: `https://<아이디>.github.io/<저장소>/`
+4. **Actions** 탭에서 Deploy가 초록색이 되면 완료 → 주소: `https://myblooddonordiary.github.io/`
 
 ### 4. Supabase — 사이트 주소 등록
 **Authentication → URL Configuration**
-- Site URL: 사이트 주소 (예: `https://my-blood-diary.github.io/`)
+- Site URL: `https://myblooddonordiary.github.io/`
 - Redirect URLs: **같은 주소 하나만** 정확히 추가. `*`가 들어간 주소(예: `https://*.github.io/**`)는 절대 넣지 마세요 — 다른 사이트가 로그인 코드를 가로챌 수 있습니다.
 
 ## 기존 claude.ai 링크에서 옮기기
