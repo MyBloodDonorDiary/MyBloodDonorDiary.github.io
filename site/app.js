@@ -1227,12 +1227,7 @@ var Store = (function () {
         ctx.q = q; ctx.a = a;
         var sb = this.querySelector("button[type=submit]");
         busy(sb, true, "준비 중…");
-        if (!ctx.connect && S.mode !== "cloud") { busy(sb, false); screenSetup(3, ctx); return; }   // device-only: the code is the only way back if PIN and answer are both forgotten, so show it now
-        if (!ctx.connect) {   // a recovery code is still made, kept inside the encrypted settings (Settings → 복구 코드 보기)
-          ctx.code = C.newRecoveryCode();
-          finishSetup(ctx).catch(function () { busy(sb, false); setErr("e2", "준비하지 못했습니다. 다시 시도해 주세요."); });
-          return;
-        }
+        if (!ctx.connect) { busy(sb, false); screenSetup(3, ctx); return; }   // the code opens a new device and is the way back if PIN and answer are both forgotten
         finishConnect(ctx).catch(function () { busy(sb, false); setErr("e2", "연결하지 못했습니다. 다시 시도해 주세요."); });
       } }, [
         el("h1", { text: "찾기 질문" }),
@@ -1255,7 +1250,7 @@ var Store = (function () {
       go.addEventListener("click", function () { busy(go, true, "준비 중…"); ctx.code = code; finishSetup(ctx).catch(function () { busy(go, false); setErr("e3", "준비하지 못했습니다. 다시 시도해 주세요."); }); });
       showLock(el("div", { class: "stack" }, [
         el("h1", { text: "복구 코드" }),
-        el("p", { class: "muted small", text: "PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 유일한 열쇠입니다. 로그인 없이 쓰면 운영자도 되찾아 줄 수 없으니 꼭 적어 두세요. 나중에 설정 → 복구 코드 보기에서도 볼 수 있습니다." }),
+        el("p", { class: "muted small", text: S.mode === "cloud" ? "다른 기기를 연결할 때 한 번 넣는 열쇠이자, PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 열쇠입니다. 운영자도 되찾아 줄 수 없으니 꼭 적어 두세요. 나중에 설정 → 복구 코드 보기에서도 볼 수 있습니다." : "PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 유일한 열쇠입니다. 운영자도 되찾아 줄 수 없으니 꼭 적어 두세요. 나중에 설정 → 복구 코드 보기에서도 볼 수 있습니다." }),
         el("div", { class: "row" }, [codeBox, copyBtn]),
         el("label", { class: "check" }, [ok, " 적어 두었어요"]),
         errLine("e3"), go
@@ -1279,11 +1274,6 @@ var Store = (function () {
     };
     try { await S.backend.createVault({ v: 2, wrapR: wrapR, created: Date.now() }); }
     catch (e) { C.wipe(raw); if (e && e.code === "exists") { screenConnect(); return; } throw e; }   // another device was faster
-    if (S.mode === "cloud") {   // the same PIN and question will open this account on any device
-      var okP = await setAccountSecret(S.backend, "pin", ctx.pin, raw);
-      await setAccountSecret(S.backend, "answer", ctx.a, raw, ctx.q);
-      if (okP) local.acct = 1;
-    }
     await Store.kvSet("deviceKey", dk);
     await Store.kvSet("local", local);
     S.deviceKey = dk; S.local = local;
@@ -1296,141 +1286,13 @@ var Store = (function () {
 
   /* ---------- account unlock (Google accounts): same PIN / question on every device ---------- */
   // returns true when the account slot was written; never throws (a device keeps working without it)
-  async function setAccountSecret(backend, kind, secret, raw, question) {
-    try {
-      var salt = C.newSalt(), pepper = await backend.pepper(kind, salt);
-      var w = await C.accountWrap(secret, raw, kind, salt, pepper);
-      await backend.rpc("set_unlock_v2", { p_kind: kind, p_salt: w.salt, p_iter: w.iter, p_verifier: w.verifier, p_wrap: w.wrap,
-        p_question: question || null, p_proof: await C.keyProof(raw) });
-      if (kind === "pin" && S.local && backend === S.backend) {
-        try { var info = await accountInfo(); if (info.pin) { S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); } } catch (e) {}
-      }
-      return true;
-    } catch (e) { try { console.warn("account slot not saved", e && (e.code || e.message)); } catch (x) {} return false; }
-  }
-  async function accountInfo() {
-    var list = await S.backend.rpc("unlock_info"), o = {};
-    (Array.isArray(list) ? list : []).forEach(function (s) { if (s && s.ver === 2 && (s.kind === "pin" || s.kind === "answer") && typeof s.salt === "string") o[s.kind] = s; });
-    return o;
-  }
-  // a key handed out by the server is used only if it really opens this account's records
-  // (a stolen session could otherwise plant a slot that wraps a key the thief knows)
-  async function keyMatchesAccount(raw) {
-    var k = await C.importDataKey(raw.slice(0));
-    var meta = await S.backend.get("meta", "settings");
-    if (meta) { try { await C.openJSON(k, meta, "meta/settings"); return true; } catch (e) { return false; } }
-    var first = await S.backend.first("entries");
-    if (first && first.body) { try { await C.openJSON(k, first.body, "entries/" + first.id); return true; } catch (e) { return false; } }
-    return true;
-  }
-  async function accountOpen(kind, secret, slot) {
-    var pepper;
-    try { pepper = await S.backend.pepper(kind, slot.salt); } catch (e) { return { code: "server" }; }
-    var k = await C.accountKeys(secret, slot.salt, slot.iter, kind, pepper);
-    var r = await S.backend.rpc("unlock_with", { p_kind: kind, p_verifier: k.verifier });
-    if (r && r.ok && r.wrap) {
-      var raw = await C.openAccountWrap(k, r.wrap, kind);
-      if (!(await keyMatchesAccount(raw))) { C.wipe(raw); return { code: "mismatch" }; }
-      return { raw: raw };
-    }
-    return r && typeof r === "object" ? r : { code: "none" };
-  }
-  function acctMsg(r, what) {
-    if (r.code === "wait") return "여러 번 틀려서 " + Math.max(1, Math.ceil((+r.wait_s || 60) / 60)) + "분 뒤에 다시 시도할 수 있습니다.";
-    if (r.code === "blocked") return "10번 틀려서 막혔습니다. 'PIN을 잊었어요'에서 질문 답이나 복구 코드로 PIN을 다시 정해 주세요.";
-    if (r.code === "wrong") return what + "이 맞지 않습니다." + (r.left <= 5 ? " " + r.left + "번 더 틀리면 막힙니다." : "");
-    if (r.code === "mismatch") return "서버의 잠금 정보가 이 계정 기록과 맞지 않아 쓰지 않았습니다. 누군가 바꿨을 수 있으니 복구 코드로 여세요.";
-    return "확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
-  }
-  // this device joins a Google account with the account's PIN: no new PIN, no recovery code
-  async function finishAccountConnect(raw, pin, info) {
-    var dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    var local = {
-      v: 2, q: (info.answer && info.answer.question) || "", nick: "", nickAsked: 1,
-      wrapP: await C.makeLocalWrap(dk, pin, raw, "pin"), wrapQ: null, acct: 1, pinAt: info.pin ? info.pin.at : null,
-      fails: 0, waitLeft: 0, mode: S.mode, uid: S.backend.uid, autoLock: 0
-    };
-    await Store.kvSet("deviceKey", dk);
-    await Store.kvSet("local", local);
-    S.deviceKey = dk; S.local = local;
-    await startSession(raw);
-  }
-  function screenConnectPin(info) {
-    var form = el("form", { class: "stack", onsubmit: async function (e) {
-      e.preventDefault();
-      var v = $("cp").value, btn = this.querySelector("button[type=submit]");
-      if (!/^\d{6}$/.test(v)) return setErr("ecp", "숫자 6자리를 입력하세요.");
-      busy(btn, true, "여는 중…");
-      try {
-        var r = await accountOpen("pin", v, info.pin);
-        if (r.raw) { await finishAccountConnect(r.raw, v, info); return; }
-        busy(btn, false); $("cp").value = ""; setErr("ecp", acctMsg(r, "PIN"));
-      } catch (err) { busy(btn, false); setErr("ecp", "확인하지 못했습니다. 인터넷 연결을 확인해 주세요."); }
-    } }, [
-      el("h1", { text: "PIN 입력" }),
-      el("p", { class: "muted small", text: "이 Google 계정에서 쓰는 PIN을 넣으면 이 기기에서도 바로 열립니다." }),
-      pinInput("cp", "PIN 6자리"),
-      errLine("ecp"),
-      el("button", { class: "btn primary block", type: "submit", text: "열기" }),
-      el("button", { class: "btn ghost", type: "button", text: "PIN을 잊었어요", onclick: function () { screenAccountForgot(info); } })
-    ]);
-    showLock(form);
-    if (info.pin.blocked) setErr("ecp", acctMsg({ code: "blocked" }, "PIN"));
-  }
-  // a device that is not set up yet: reset the account PIN with the question answer or the recovery code
-  function screenAccountForgot(info) {
-    var mode = info.answer ? "q" : "c";
-    var body = el("div", { class: "stack" });
-    function draw() {
-      clear(body);
-      if (mode === "q") {
-        body.appendChild(el("p", { class: "muted", text: "질문: “" + String(info.answer.question || "").slice(0, 120) + "”" }));
-        body.appendChild(el("p", { class: "fine", text: "직접 정한 질문이 맞는지 확인하세요. 모르는 질문이거나 답을 알려 주는 문구가 있으면 답하지 말고 복구 코드를 쓰세요." }));
-        body.appendChild(el("div", { class: "field" }, [el("label", { for: "fa2", text: "답" }), answerInput("fa2")]));
-      } else {
-        var fc = el("input", { id: "fc2", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "email", lang: "en", placeholder: "XXXX-XXXX-XXXX", class: "codein" });
-        body.appendChild(el("div", { class: "field" }, [el("label", { for: "fc2", text: "복구 코드" }), fc]));
-      }
-    }
-    draw();
-    showLock(el("form", { class: "stack", onsubmit: async function (e) {
-      e.preventDefault();
-      var btn = this.querySelector("button[type=submit]"); busy(btn, true, "확인 중…");
-      try {
-        var raw = null;
-        if (mode === "q") {
-          var r = await accountOpen("answer", C.normAnswer($("fa2").value), info.answer);
-          if (!r.raw) { busy(btn, false); setErr("ef2", acctMsg(r, "답")); return; }
-          raw = r.raw;
-        } else {
-          var code = $("fc2").value;
-          if (await throttled("ef2")) { busy(btn, false); return; }
-          var vault = await S.backend.getVault();
-          try { raw = await C.unwrapWith(C.normCode(code), vault.wrapR, "recovery"); }
-          catch (x) { busy(btn, false); await addFail(); setErr("ef2", "복구 코드가 맞지 않습니다."); return; }
-          await clearFails();
-        }
-        screenNewPin(raw, { connect: info });
-      } catch (err) { busy(btn, false); setErr("ef2", "확인하지 못했습니다. 인터넷 연결을 확인해 주세요."); }
-    } }, [
-      el("h1", { text: "PIN 다시 정하기" }),
-      info.answer ? el("div", { class: "seg", role: "tablist" }, [
-        el("button", { type: "button", class: "segb", "aria-selected": "true", text: "질문으로", onclick: function (e) { mode = "q"; segSel(e.target); draw(); } }),
-        el("button", { type: "button", class: "segb", "aria-selected": "false", text: "복구 코드로", onclick: function (e) { mode = "c"; segSel(e.target); draw(); } })
-      ]) : null,
-      body, errLine("ef2"),
-      el("button", { class: "btn primary block", type: "submit", text: "확인" }),
-      el("button", { class: "btn ghost", type: "button", text: "PIN 입력으로 돌아가기", onclick: function () { screenConnectPin(info); } })
-    ]));
-  }
+  /* Cross-device PIN unlock was removed: a PIN-wrapped key on the server could be brute-forced
+     by whoever runs the server. A new device now joins with the recovery code (screenConnectCode),
+     and PIN and question answer stay on each device. These two stubs keep old call sites inert. */
+  async function setAccountSecret() { return false; }
+  async function accountInfo() { return {}; }
 
   async function screenConnect() {
-    if (S.mode === "cloud" && S.backend.rpc) {
-      screenChecking("계정 정보를 확인하는 중…");
-      var info = null;
-      try { info = await withTimeout(accountInfo(), 15000); } catch (e) { info = null; }
-      if (info && info !== TIMEOUT && info.pin) { screenConnectPin(info); return; }
-    }
     screenConnectCode();
   }
   function screenConnectCode() {
@@ -1470,10 +1332,6 @@ var Store = (function () {
       wrapQ: await C.makeLocalWrap(dk, ctx.a, raw, "answer"),
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
     };
-    if (S.mode === "cloud" && S.backend.rpc) {   // the PIN and question chosen here become the account's
-      if (await setAccountSecret(S.backend, "pin", ctx.pin, raw)) local.acct = 1;
-      await setAccountSecret(S.backend, "answer", ctx.a, raw, ctx.q);
-    }
     await Store.kvSet("deviceKey", dk);
     await Store.kvSet("local", local);
     S.deviceKey = dk; S.local = local;
@@ -1489,7 +1347,7 @@ var Store = (function () {
         "헌혈 이력: 일자, 종류, 장소, 채혈 기기, 소요시간, 증서번호",
         "기타: 일기·사진, 체크리스트, 닉네임, 성별·키·몸무게",
         "Google 로그인을 쓰는 경우: Google 계정 이메일과 계정 식별번호(로그인·동기화에만 사용). Google이 보내는 이름·프로필 사진은 받는 즉시 지우고 저장하지 않습니다.",
-        "Google 로그인을 쓰는 경우 서버에 함께 남는 것: 찾기 질문 문구(답은 저장하지 않음), PIN·답·복구 코드로 잠근 열쇠와 확인값, 로그인 기록(접속 IP·브라우저 정보), 기록 건수와 저장 시각·크기",
+        "Google 로그인을 쓰는 경우 서버에 함께 남는 것: 복구 코드로 잠근 열쇠, 로그인 기록(접속 IP·브라우저 정보), 기록 건수와 저장 시각·크기",
         "이용 목적: 개인 헌혈 기록 관리, 다음 헌혈 가능일·예상 소요시간 산출. 다른 목적으로 이용하지 않습니다.",
         "동의를 거부할 권리가 있습니다. 다만 기록 저장이 이 앱의 기본 기능이라 동의하지 않으면 이용할 수 없습니다." ] },
       { t: "민감정보(건강정보) 처리", items: [
@@ -1500,8 +1358,8 @@ var Store = (function () {
       { t: "보관 위치 및 보호 조치", items: [
         "암호화: 모든 기록과 사진은 단말기에서 AES-256-GCM으로 암호화한 뒤 저장합니다. 복호화 키와 PIN은 서버로 보내지 않습니다.",
         "로그인 없이 쓰는 경우: 단말기의 브라우저 저장소에만 보관하며 서버로 보내지 않습니다.",
-        "Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(" + Store.SB.region + ")에 보관합니다. 운영자는 이메일, 가입·접속 시각, 기록 건수와 각 기록의 저장 시각은 볼 수 있지만 기록 내용(날짜·수치·일기·사진)은 암호문이라 그대로는 볼 수 없습니다(아래 잔존 위험 참고).",
-        "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 이 기기에서는 단말기 고유 키와 PIN이 모두 있어야 열리고, Google 로그인을 쓰면 다른 기기에서도 같은 Google 계정과 PIN으로 열립니다. 연속 오류 시 입력이 일시 제한됩니다.",
+        "Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(" + Store.SB.region + ")에 보관합니다. 운영자는 이메일, 가입·접속 시각, 기록 건수와 각 기록의 저장 시각은 볼 수 있지만 기록 내용(날짜·수치·일기·사진)은 볼 수 없습니다.",
+        "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 각 기기에서는 단말기 고유 키와 PIN이 모두 있어야 열리고, 새 기기는 같은 Google 계정과 복구 코드로만 연결됩니다. 연속 오류 시 입력이 일시 제한됩니다.",
         "자동 잠금: 설정한 시간이 지나면 잠기고 화면의 복호화된 정보를 삭제합니다.",
         "보유 기간: 이용자가 '회원 탈퇴'를 할 때까지 보관하며, 탈퇴하면 기록과 로그인 계정 정보를 즉시 파기합니다. 다만 서버 업체(Supabase)의 장애 대비 백업에는 업체가 정한 보관 기간 동안 암호문 상태로 남았다가 자동으로 지워집니다." ] },
       { t: "외부 전송(제3자 제공) 가능성", items: [
@@ -1515,7 +1373,7 @@ var Store = (function () {
       { t: "잔존 위험 및 이용자 유의사항", items: [
         "공용·공유 단말기에서 사용하지 마십시오. 잠금이 해제된 단말기에서는 개발자 도구를 통한 PIN 대입 공격을 완전히 막을 수 없습니다.",
         "악성코드에 감염된 단말기나 화면 노출(어깨너머 보기)로 인한 정보 유출은 앱이 방지할 수 없습니다.",
-        "Google 로그인을 쓰면 다른 기기에서 같은 PIN으로 열 수 있도록 PIN 확인값과 PIN으로 잠근 열쇠를 서버에 둡니다(PIN 자체는 저장하지 않음). 이 값은 데이터베이스 밖에 따로 둔 비밀값과 섞여 있고 틀린 시도는 10번으로 제한되지만, 데이터베이스와 그 비밀값이 함께 유출되거나, 둘을 모두 관리하는 운영자가 악용하면 6자리 PIN은 대입으로 풀릴 수 있습니다. 이 위험이 걱정되면 로그인 없이 이 기기에만 저장해 쓰십시오.",
+        "Google 로그인을 쓰면 서버에는 복구 코드로 잠근 열쇠만 둡니다. PIN·찾기 질문 답으로 잠근 열쇠는 각 기기에만 있으며 서버로 보내지 않습니다. 복구 코드가 유출되면 기록이 열릴 수 있으니 안전하게 보관하십시오.",
         "복구 코드는 PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 예비 수단입니다. 유출되지 않도록 별도로 보관하십시오.",
         "앱은 운영자가 갱신할 수 있으며, 갱신된 코드가 단말기에서 실행됩니다. 이 주소(" + location.host + ")로만 접속하십시오.",
         "로그인 없이 쓰는 경우, 브라우저 데이터 삭제나 단말기 분실·초기화 시 기록이 소실됩니다. 정기적으로 암호화 백업을 해 두십시오.",
@@ -1637,28 +1495,8 @@ var Store = (function () {
       var btn = $("unlock-btn"); busy(btn, true, "여는 중…"); inp.disabled = true;
       var raw = null;
       try { raw = await C.openLocalWrap(S.deviceKey, S.local.wrapP, v, "pin"); } catch (err) { raw = null; }
-      if (!raw && S.mode === "cloud" && S.local.acct && S.backend.rpc) {
-        // the PIN may have been changed on another device: ask the account (it counts wrong tries)
-        try {
-          var info = await withTimeout(accountInfo(), 15000);
-          if (info && info !== TIMEOUT && info.pin && info.pin.at && info.pin.at !== S.local.pinAt) {   // only if the PIN changed on another device
-            var r = await accountOpen("pin", v, info.pin);
-            if (r.raw) { raw = r.raw; S.local.wrapP = await C.makeLocalWrap(S.deviceKey, v, raw, "pin"); S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); }
-            else if (r.code !== "wrong") { await addFail(); inp.disabled = false; inp.value = ""; busy(btn, false); setErr("eu", acctMsg(r, "PIN")); return; }
-          }
-        } catch (x) {}
-      }
       if (raw) {
         await clearFails();
-        if (S.mode === "cloud" && S.backend.rpc && !S.local.pinAt) {   // no current account PIN known on this device: add or confirm it once
-          var keep = raw.slice(0);
-          accountInfo().then(async function (info) {
-            if (!info.pin) return setAccountSecret(S.backend, "pin", v, keep);
-            var r = await accountOpen("pin", v, info.pin);
-            if (r.raw) { C.wipe(r.raw); S.local.pinAt = info.pin.at; await Store.kvSet("local", S.local); return true; }
-            return false;
-          }).then(function (ok) { if (ok && !S.local.acct) { S.local.acct = 1; return Store.kvSet("local", S.local); } }).catch(function () {}).then(function () { C.wipe(keep); });
-        }
         await startSession(raw);
       } else {
         await addFail();
@@ -1672,7 +1510,8 @@ var Store = (function () {
   }
 
   function screenForgot() {
-    var mode = "q";
+    var hasQ = !!(S.local && S.local.wrapQ);   // devices joined by the old account PIN have no local answer
+    var mode = hasQ ? "q" : "c";
     var body = el("div", { class: "stack" });
     function draw() {
       clear(body);
@@ -1693,13 +1532,7 @@ var Store = (function () {
       try {
         var raw;
         if (mode === "q" && S.local.wrapQ) raw = await C.openLocalWrap(S.deviceKey, S.local.wrapQ, C.normAnswer($("fa").value), "answer");
-        else if (mode === "q") {   // a device that joined with the account PIN asks the account (wrong tries are counted there)
-          var info = await accountInfo();
-          if (!info.answer) throw new Error("no_answer");
-          var r = await accountOpen("answer", C.normAnswer($("fa").value), info.answer);
-          if (!r.raw) { busy(btn, false); setErr("ef", acctMsg(r, "답")); return; }
-          raw = r.raw;
-        } else {
+        else {
           var vault = await S.backend.getVault();
           raw = await C.unwrapWith(C.normCode($("fc").value), vault.wrapR, "recovery");
         }
@@ -1711,7 +1544,7 @@ var Store = (function () {
       }
     } }, [
       el("h1", { text: "PIN 다시 정하기" }),
-      el("div", { class: "seg", role: "tablist" }, [
+      !hasQ ? el("p", { class: "muted small", text: "이 기기에는 찾기 질문이 없어 복구 코드로 다시 정합니다." }) : el("div", { class: "seg", role: "tablist" }, [
         el("button", { type: "button", class: "segb", "aria-selected": "true", text: "질문으로", onclick: function (e) { mode = "q"; segSel(e.target); draw(); } }),
         el("button", { type: "button", class: "segb", "aria-selected": "false", text: "복구 코드로", onclick: function (e) { mode = "c"; segSel(e.target); draw(); } })
       ]),
@@ -1746,10 +1579,7 @@ var Store = (function () {
       if (a !== b) return setErr("en", "두 PIN이 다릅니다.");
       if (!pending.raw) { if (opt.connect) screenConnect(); else screenUnlock(); return; }
       var btn = this.querySelector("button[type=submit]"); busy(btn, true, "저장 중…");
-      var cloudAcct = S.mode === "cloud" && S.backend.rpc && (opt.connect || (S.local && S.local.acct));
-      if (cloudAcct && !(await setAccountSecret(S.backend, "pin", a, raw))) toast("다른 기기용 PIN은 저장하지 못했습니다. 나중에 설정에서 PIN을 다시 바꿔 주세요.", 5000);
       clearTimeout(pending.timer); pending.raw = null; pending.back = null;
-      if (opt.connect) { toast("새 PIN으로 바꿨습니다"); await finishAccountConnect(raw, a, opt.connect); return; }
       S.local.wrapP = await C.makeLocalWrap(S.deviceKey, a, raw, "pin");
       await Store.kvSet("local", S.local);
       toast("새 PIN으로 바꿨습니다");
@@ -3406,7 +3236,7 @@ var Store = (function () {
         el("button", { class: "btn", type: "button", text: "일기 내보내기 (엑셀·사진)", onclick: exportDiary }),
         el("button", { class: "btn", type: "button", text: "백업 불러오기", onclick: importBackup })
       ]),
-      help("다른 기기로 옮기려면?", S.mode === "cloud" ? "다른 기기에서 이 주소를 열고 같은 Google 계정으로 로그인한 뒤 지금 쓰는 PIN을 넣으면 됩니다. PIN을 잊었으면 찾기 질문 답이나 복구 코드로 다시 정할 수 있어요." : "여기서 '백업 만들기'로 백업 비밀번호를 정해 저장하고, 다른 기기에서 이 링크를 열어 '백업 불러오기'에 그 파일과 비밀번호를 넣으세요. 계정이나 복구 코드는 필요 없습니다."),
+      help("다른 기기로 옮기려면?", S.mode === "cloud" ? "다른 기기에서 이 주소를 열고 같은 Google 계정으로 로그인한 뒤 복구 코드를 한 번 넣으면 됩니다. 그 기기에서 쓸 PIN은 새로 정해요. 복구 코드는 설정 → 복구 코드 보기에서 볼 수 있어요." : "여기서 '백업 만들기'로 백업 비밀번호를 정해 저장하고, 다른 기기에서 이 링크를 열어 '백업 불러오기'에 그 파일과 비밀번호를 넣으세요. 계정이나 복구 코드는 필요 없습니다."),
       help("앱처럼 쓰려면?", "휴대폰 브라우저 메뉴에서 '홈 화면에 추가'를 누르면 앱처럼 바로 열 수 있습니다.")
     ]);
 
@@ -3508,11 +3338,6 @@ var Store = (function () {
           }
           S.local.wrapP = await C.makeLocalWrap(S.deviceKey, pin, target, "pin");
           if (S.local.q && a) S.local.wrapQ = await C.makeLocalWrap(S.deviceKey, a, target, "answer");
-          if (newCode) {   // a new account: this device's PIN and question become the account's
-            await setAccountSecret(cloud, "pin", pin, target);
-            if (S.local.q && a) await setAccountSecret(cloud, "answer", a, target, S.local.q);
-          }
-          S.local.acct = 1;
           S.local.mode = "cloud"; S.local.uid = cloud.uid;
           await Store.kvSet("local", S.local);
           await Store.clearDocs().catch(function () {});
@@ -3572,10 +3397,8 @@ var Store = (function () {
         el("button", { class: "btn primary", type: "button", text: "바꾸기", onclick: async function () {
           if (badPin(a.value)) { err.textContent = "같은 숫자 반복(111111)이나 연속 숫자(123456)는 쓸 수 없습니다."; return; }
           if (a.value !== b.value) { err.textContent = "두 PIN이 다릅니다."; return; }
-          var synced = S.mode === "cloud" && S.backend.rpc ? await setAccountSecret(S.backend, "pin", a.value, raw) : false;
-          if (synced) S.local.acct = 1;
           S.local.wrapP = await C.makeLocalWrap(S.deviceKey, a.value, raw, "pin"); C.wipe(raw);
-          await Store.kvSet("local", S.local); closeModal(); toast(synced ? "PIN을 바꿨습니다. 다른 기기에서도 새 PIN으로 열립니다." : S.mode === "cloud" ? "이 기기의 PIN을 바꿨습니다. 다른 기기용 저장은 실패해 다시 시도가 필요합니다." : "PIN을 바꿨습니다");
+          await Store.kvSet("local", S.local); closeModal(); toast(S.mode === "cloud" ? "이 기기의 PIN을 바꿨습니다. PIN은 기기마다 따로 정합니다." : "PIN을 바꿨습니다");
         } })]);
     });
   }
@@ -3588,7 +3411,6 @@ var Store = (function () {
         el("button", { class: "btn primary", type: "button", text: "저장", onclick: async function () {
           var ans = C.normAnswer(a.value);
           if (!q.value.trim() || ans.length < 6) { err.textContent = "질문과 답(영문 6자 이상)을 넣어 주세요."; return; }
-          if (S.mode === "cloud" && S.backend.rpc) await setAccountSecret(S.backend, "answer", ans, raw, q.value.trim());
           S.local.q = q.value.trim(); S.local.wrapQ = await C.makeLocalWrap(S.deviceKey, ans, raw, "answer"); C.wipe(raw);
           await Store.kvSet("local", S.local); closeModal(); toast("찾기 질문을 바꿨습니다");
         } })]);
@@ -3608,7 +3430,7 @@ var Store = (function () {
       var code = S.settings.rcode || "";
       var out = el("output", { class: "code", text: code });
       openModal("복구 코드", [
-        el("p", { class: "small", text: S.mode === "cloud" ? "PIN과 찾기 질문 답을 모두 잊었을 때 쓰는 예비 열쇠입니다. 평소에는 필요 없고, 다른 기기에서는 Google 로그인과 PIN만으로 열립니다." : "PIN과 찾기 질문 답을 모두 잊었을 때 이 기기의 기록을 여는 유일한 열쇠입니다. 다른 곳에 적어 두세요." }),
+        el("p", { class: "small", text: S.mode === "cloud" ? "새 기기를 연결할 때 한 번 넣는 열쇠이자, PIN과 찾기 질문 답을 모두 잊었을 때 쓰는 예비 열쇠입니다. 다른 곳에 적어 두세요." : "PIN과 찾기 질문 답을 모두 잊었을 때 이 기기의 기록을 여는 유일한 열쇠입니다. 다른 곳에 적어 두세요." }),
         el("div", { class: "row" }, [out, el("button", { class: "btn", type: "button", text: "복사", onclick: function () { copyText(code, out); } })])
       ]);
     });

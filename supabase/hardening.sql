@@ -29,3 +29,12 @@ revoke execute on function public.strip_profile_meta(jsonb), public.minimize_use
   public.touch_updated_at(), public.docs_quota() from anon, public;
 revoke execute on function public.is_google_user() from anon, public;
 grant execute on function public.is_google_user() to authenticated;   -- used by the RLS policies
+
+-- 2026-12-02: cross-device PIN unlock removed. New devices join with the recovery code only,
+-- so nothing a 6-digit PIN can open is kept on the server.
+delete from public.unlock_slots;
+delete from public.unlock_proof;
+revoke execute on function public.set_unlock_v2(text,text,integer,text,jsonb,text,text) from authenticated, anon, public;
+revoke execute on function public.unlock_with(text,text) from authenticated, anon, public;
+revoke execute on function public.unlock_info() from authenticated, anon, public;
+-- the edge function unlock-pepper is no longer called by the app
