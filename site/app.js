@@ -973,7 +973,16 @@ var Store = (function () {
   };
 
   function clearDocs() { return tx("docs", "readwrite", function (os) { os.clear(); }); }
-  return { clearDocs: clearDocs, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
+  /* Device-only start: one anonymous signal per device so the operator can count starts.
+     The body is empty: the server only adds 1 to today's count. No id, no content, no token. */
+  async function countLocalStart() {
+    try {
+      if (await kvGet("startCounted")) return;
+      var r = await timedFetch(SB.url + "/rest/v1/rpc/count_local_start", { method: "POST", headers: { apikey: SB.key, "Content-Type": "application/json" }, body: "{}" }, 10000);
+      if (r.ok) await kvSet("startCounted", 1);
+    } catch (e) {}
+  }
+  return { clearDocs: clearDocs, countLocalStart: countLocalStart, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
            LocalBackend: LocalBackend, SupaBackend: SupaBackend, Auth: Auth, SB: SB, hasIDB: function () { return !!idb; } };
 })();
 
@@ -1289,6 +1298,7 @@ var Store = (function () {
     var code = ctx.code, nick = ctx.nick || "";
     ctx.pin = null; ctx.a = null; ctx.code = null;
     await startSession(raw);
+    if (S.mode !== "cloud") Store.countLocalStart();   // fire and forget
     S.settings.rcode = code; if (nick) S.settings.nick = nick;   // kept inside the encrypted settings so Settings → 복구 코드 보기 can show it
     saveSettings().catch(function () {});
   }
@@ -1366,7 +1376,7 @@ var Store = (function () {
         "이 정보는 입력하지 않아도 됩니다. 동의를 거부할 권리가 있으며, 거부하면 앱을 이용할 수 없습니다." ] },
       { t: "보관 위치 및 보호 조치", items: [
         "암호화: 모든 기록과 사진은 단말기에서 AES-256-GCM으로 암호화한 뒤 저장합니다. 복호화 키와 PIN은 서버로 보내지 않습니다.",
-        "로그인 없이 쓰는 경우: 단말기의 브라우저 저장소에만 보관하며 서버로 보내지 않습니다.",
+        "로그인 없이 쓰는 경우: 기록은 단말기의 브라우저 저장소에만 보관하며 서버로 보내지 않습니다. 다만 이용자 수를 세기 위해 처음 시작할 때 한 번, 아무 정보도 담지 않은 익명 신호를 보냅니다. 서버에는 날짜별 숫자만 남고, 이때 접속 IP가 서버 업체 기록에 남을 수 있습니다.",
         "Google 로그인을 쓰는 경우: 암호문을 Supabase Inc.의 클라우드 데이터베이스(" + Store.SB.region + ")에 보관합니다. 운영자는 이메일, 가입·접속 시각, 기록 건수와 각 기록의 저장 시각은 볼 수 있지만 기록 내용(날짜·수치·일기·사진)은 볼 수 없습니다.",
         "접근 통제: 계정마다 자기 데이터만 읽고 쓸 수 있도록 서버에서 제한합니다. 각 기기에서는 단말기 고유 키와 PIN이 모두 있어야 열리고, 새 기기는 같은 Google 계정과 복구 코드로만 연결됩니다. 연속 오류 시 입력이 일시 제한됩니다.",
         "자동 잠금: 설정한 시간이 지나면 잠기고 화면의 복호화된 정보를 삭제합니다.",
@@ -3179,18 +3189,20 @@ var Store = (function () {
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
       function mb(x) { return ((+x || 0) / 1048576).toFixed(1) + "MB"; }
       var daily = Array.isArray(s.daily) ? s.daily.slice(-30) : [];
-      var max = Math.max(1, Math.max.apply(null, daily.map(function (d) { return +d.n || 0; })));
-      var bars = el("div", { class: "op-bars", role: "img", "aria-label": "최근 30일 하루 가입자 수" }, daily.map(function (d) {
-        return el("span", { class: "op-bar", title: String(d.d) + " · " + (+d.n || 0) + "명", style: "height:" + Math.max(2, Math.round((+d.n || 0) / max * 100)) + "%" });
+      var max = Math.max(1, Math.max.apply(null, daily.map(function (d) { return (+d.n || 0) + (+d.l || 0); })));
+      var bars = el("div", { class: "op-bars", role: "img", "aria-label": "최근 30일 하루 시작 수 (Google 가입 + 로그인 없이 시작)" }, daily.map(function (d) {
+        var t = (+d.n || 0) + (+d.l || 0);
+        return el("span", { class: "op-bar", title: String(d.d) + " · Google " + (+d.n || 0) + "명 · 로그인 없이 " + (+d.l || 0) + "명", style: "height:" + Math.max(2, Math.round(t / max * 100)) + "%" });
       }));
-      var tiles = [["전체 가입자", n(s.users) + "명"], ["일기 시작", n(s.with_diary) + "명"], ["최근 7일 가입", n(s.new_7) + "명"], ["최근 30일 가입", n(s.new_30) + "명"],
+      var tiles = [["로그인 없이 시작", n(s.local_total) + "명"], ["로그인 없이 · 7일", n(s.local_7) + "명"], ["로그인 없이 · 30일", n(s.local_30) + "명"], ["Google + 로그인 없이", n((+s.users || 0) + (+s.local_total || 0)) + "명"],
+                   ["전체 가입자", n(s.users) + "명"], ["일기 시작", n(s.with_diary) + "명"], ["최근 7일 가입", n(s.new_7) + "명"], ["최근 30일 가입", n(s.new_30) + "명"],
                    ["오늘 접속", n(s.active_1) + "명"], ["7일 접속", n(s.active_7) + "명"], ["30일 접속", n(s.active_30) + "명"], ["7일 기록 저장", n(s.synced_7) + "명"],
                    ["저장된 기록", n(s.entries) + "건"], ["저장된 사진", n(s.photos) + "장"], ["기록 용량", mb(s.bytes)], ["DB 전체 / 무료 한도", mb(s.db_bytes) + " / 500MB"]];
       slot.appendChild(fold("운영자 통계", [
         el("div", { class: "stats" }, tiles.map(function (t) { return el("div", { class: "stat" }, [el("span", { class: "k", text: t[0] }), el("span", { class: "v num", text: t[1] })]); })),
-        el("p", { class: "small strong", text: "최근 30일 하루 가입자" }), bars,
+        el("p", { class: "small strong", text: "최근 30일 하루 시작 수 (Google 가입 + 로그인 없이)" }), bars,
         el("div", { class: "row between fine" }, [el("span", { text: daily.length ? String(daily[0].d).slice(5) : "" }), el("span", { text: daily.length ? String(daily[daily.length - 1].d).slice(5) : "" })]),
-        el("p", { class: "fine", text: "운영자 계정에만 보입니다. 기록 내용은 암호화되어 운영자도 볼 수 없고, 숫자만 셉니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
+        el("p", { class: "fine", text: "운영자 계정에만 보입니다. 기록 내용은 암호화되어 운영자도 볼 수 없고, 숫자만 셉니다. '로그인 없이 시작'은 기기마다 처음 시작할 때 한 번 오는 익명 신호라 대략적인 수입니다(브라우저 데이터를 지우고 다시 시작하면 또 셉니다). 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
       ], false));
     }).catch(function () { slot.remove(); });
   }
@@ -3710,7 +3722,7 @@ var Store = (function () {
       ]),
       el("div", { class: "stack tight" }, [
         el("button", { class: "btn block", type: "button", text: "로그인 없이 이 기기에만", onclick: function () { S.startLocal = true; boot(); } }),
-        el("p", { class: "fine", text: "서버를 쓰지 않습니다. 다른 기기로는 백업 파일로 옮기고, 나중에 설정에서 동기화를 켤 수 있습니다." })
+        el("p", { class: "fine", text: "기록은 서버로 보내지 않습니다(이용자 수를 세는 익명 신호만 처음 한 번 보냅니다). 다른 기기로는 백업 파일로 옮기고, 나중에 설정에서 동기화를 켤 수 있습니다." })
       ])
     ]));
   }

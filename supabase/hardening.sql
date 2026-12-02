@@ -42,3 +42,18 @@ revoke execute on function public.unlock_info() from authenticated, anon, public
 -- 2026-12-02: smaller storage. Photos <= 150 KB stored text (app re-encodes to <= 100 KB),
 -- other records <= 32 KB, 15 MB per account, 100 photos, 3000 records.
 -- (full function body: see docs_quota in the live DB / schema.sql with these limits)
+
+-- 2026-12-02: device-only starts are counted anonymously (one empty signal per device, date count only)
+create table if not exists public.local_starts (day date primary key, n int not null default 0);
+alter table public.local_starts enable row level security;
+alter table public.local_starts force row level security;
+revoke all on public.local_starts from anon, authenticated, public;
+create or replace function public.count_local_start() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.local_starts as t (day, n) values ((now() at time zone 'Asia/Seoul')::date, 1)
+  on conflict (day) do update set n = t.n + 1 where t.n < 5000;
+end $$;
+revoke all on function public.count_local_start() from public;
+grant execute on function public.count_local_start() to anon, authenticated;
+-- operator_stats now also returns local_total, local_7, local_30 and daily[].l
