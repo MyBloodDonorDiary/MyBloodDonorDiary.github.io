@@ -1226,6 +1226,7 @@ var Store = (function () {
         ctx.q = q; ctx.a = a;
         var sb = this.querySelector("button[type=submit]");
         busy(sb, true, "준비 중…");
+        if (!ctx.connect && S.mode !== "cloud") { busy(sb, false); screenSetup(3, ctx); return; }   // device-only: the code is the only way back if PIN and answer are both forgotten, so show it now
         if (!ctx.connect) {   // a recovery code is still made, kept inside the encrypted settings (Settings → 복구 코드 보기)
           ctx.code = C.newRecoveryCode();
           finishSetup(ctx).catch(function () { busy(sb, false); setErr("e2", "준비하지 못했습니다. 다시 시도해 주세요."); });
@@ -1253,7 +1254,7 @@ var Store = (function () {
       go.addEventListener("click", function () { busy(go, true, "준비 중…"); ctx.code = code; finishSetup(ctx).catch(function () { busy(go, false); setErr("e3", "준비하지 못했습니다. 다시 시도해 주세요."); }); });
       showLock(el("div", { class: "stack" }, [
         el("h1", { text: "복구 코드" }),
-        el("p", { class: "muted small", text: "다른 기기에서 열 때, 또는 PIN과 질문 답을 모두 잊었을 때 필요합니다. 꼭 적어 두세요." }),
+        el("p", { class: "muted small", text: "PIN과 찾기 질문 답을 모두 잊었을 때 기록을 여는 유일한 열쇠입니다. 로그인 없이 쓰면 운영자도 되찾아 줄 수 없으니 꼭 적어 두세요. 나중에 설정 → 복구 코드 보기에서도 볼 수 있습니다." }),
         el("div", { class: "row" }, [codeBox, copyBtn]),
         el("label", { class: "check" }, [ok, " 적어 두었어요"]),
         errLine("e3"), go
@@ -1288,10 +1289,8 @@ var Store = (function () {
     var code = ctx.code, nick = ctx.nick || "";
     ctx.pin = null; ctx.a = null; ctx.code = null;
     await startSession(raw);
-    if (S.mode === "cloud") {
-      S.settings.rcode = code; if (nick) S.settings.nick = nick;
-      saveSettings().catch(function () {});
-    }
+    S.settings.rcode = code; if (nick) S.settings.nick = nick;   // kept inside the encrypted settings so Settings → 복구 코드 보기 can show it
+    saveSettings().catch(function () {});
   }
 
   /* ---------- account unlock (Google accounts): same PIN / question on every device ---------- */
@@ -1705,7 +1704,7 @@ var Store = (function () {
       }
     } }, [
       el("h1", { text: "PIN 다시 정하기" }),
-      S.mode !== "cloud" ? null : el("div", { class: "seg", role: "tablist" }, [
+      el("div", { class: "seg", role: "tablist" }, [
         el("button", { type: "button", class: "segb", "aria-selected": "true", text: "질문으로", onclick: function (e) { mode = "q"; segSel(e.target); draw(); } }),
         el("button", { type: "button", class: "segb", "aria-selected": "false", text: "복구 코드로", onclick: function (e) { mode = "c"; segSel(e.target); draw(); } })
       ]),
@@ -3373,8 +3372,8 @@ var Store = (function () {
       el("div", { class: "row wrap" }, [
         el("button", { class: "btn", type: "button", text: "PIN 바꾸기", onclick: changePin }),
         el("button", { class: "btn", type: "button", text: "찾기 질문 바꾸기", onclick: changeQA }),
-        S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "복구 코드 보기", onclick: showCode }) : null,
-        S.mode === "cloud" ? el("button", { class: "btn", type: "button", text: "복구 코드 새로 만들기", onclick: newCode }) : null,
+        el("button", { class: "btn", type: "button", text: "복구 코드 보기", onclick: showCode }),
+        el("button", { class: "btn", type: "button", text: "복구 코드 새로 만들기", onclick: newCode }),
         el("button", { class: "btn", type: "button", text: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } })
       ]),
       help("보안은 어떻게 되나요?", "기록과 사진은 이 기기에서 AES-256으로 암호화해 저장하고, PIN 자체는 어디에도 저장하지 않습니다. PIN을 5번 틀리면 30초부터 최대 1시간까지 기다려야 합니다. 외부 스크립트는 쓰지 않습니다."),
@@ -3386,7 +3385,7 @@ var Store = (function () {
     ], true);
 
     /* devices & backup */
-    var bk = fold("기기와 백업", [
+    var bk = fold("백업과 내보내기", [
       S.mode === "cloud"
         ? el("p", { class: "small", text: "Google 계정 " + ((Store.Auth.session && Store.Auth.session.email) || "") + "으로 동기화 중입니다." })
         : el("p", { class: "small", text: "이 기기에만 저장 중입니다." }),
@@ -3598,7 +3597,7 @@ var Store = (function () {
       var code = S.settings.rcode || "";
       var out = el("output", { class: "code", text: code });
       openModal("복구 코드", [
-        el("p", { class: "small", text: "PIN과 찾기 질문 답을 모두 잊었을 때 쓰는 예비 열쇠입니다. 평소에는 필요 없고, 다른 기기에서는 Google 로그인과 PIN만으로 열립니다." }),
+        el("p", { class: "small", text: S.mode === "cloud" ? "PIN과 찾기 질문 답을 모두 잊었을 때 쓰는 예비 열쇠입니다. 평소에는 필요 없고, 다른 기기에서는 Google 로그인과 PIN만으로 열립니다." : "PIN과 찾기 질문 답을 모두 잊었을 때 이 기기의 기록을 여는 유일한 열쇠입니다. 다른 곳에 적어 두세요." }),
         el("div", { class: "row" }, [out, el("button", { class: "btn", type: "button", text: "복사", onclick: function () { copyText(code, out); } })])
       ]);
     });
