@@ -5,6 +5,8 @@ name: Deploy
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 3 * * *"   # 12:00 Korea time: refresh the blood stock snapshot
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +34,12 @@ jobs:
           cp /tmp/ocr/node_modules/tesseract.js/dist/tesseract.min.js /tmp/ocr/node_modules/tesseract.js/dist/worker.min.js site/vendor/tesseract/
           cp /tmp/ocr/node_modules/tesseract.js-core/tesseract-core*.wasm.js site/vendor/tesseract/core/
           sha256sum site/vendor/tesseract/*.js site/vendor/tesseract/core/*
+      - name: Blood stock snapshot (대한적십자사 혈액보유현황, public page, once a day)
+        run: |
+          mkdir -p site/data
+          python3 scripts/blood_stock.py site/data/blood-stock.json \
+            || curl -fsS --max-time 20 https://myblooddonordiary.github.io/data/blood-stock.json -o site/data/blood-stock.json \
+            || echo "no blood stock data this time"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
