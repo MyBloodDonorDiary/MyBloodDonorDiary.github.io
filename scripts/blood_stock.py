@@ -22,10 +22,16 @@ def text_of(raw):
 
 
 def row(seg, label):
-    m = re.search(re.escape(label) + r"[^0-9]{0,40}" + r"\s+".join([NUM] * 5), seg)
-    if not m:
-        raise ValueError("row not found: " + label)
-    return [float(x.replace(",", "")) for x in m.groups()]
+    """The first five numbers after the row label (units like 일 or % between them are fine)."""
+    i = seg.find(label)
+    if i < 0:
+        raise ValueError("row not found: " + label + " | " + seg[:300])
+    tail = seg[i + len(label):i + len(label) + 200]
+    tail = re.sub(r"^\s*\([^)]*\)", "", tail)          # drop a "(일)" style unit right after the label
+    nums = re.findall(NUM, tail)[:5]
+    if len(nums) < 5:
+        raise ValueError("row too short: " + label + " | " + tail[:120])
+    return [float(x.replace(",", "")) for x in nums]
 
 
 def level(days):
