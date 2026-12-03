@@ -1410,7 +1410,7 @@ var Store = (function () {
   var NEWS = [
     { id: 2, date: "2026-12-03", items: [
       "헌혈의집 찾기: 일기 탭에서 헌혈의집과 한마음혈액원을 이름·지역으로 찾고, 바로 전화하거나 지도에서 운영시간을 볼 수 있어요.",
-      "혈액 보유량: 매일 낮 12시쯤 대한적십자사의 혈액형별 보유 현황이 일기 탭에 표시돼요.",
+      "혈액 보유량: 대한적십자사가 매일 0시 기준으로 공개하는 혈액형별 보유 현황이 일기 탭에 표시돼요.",
       "프로모션 바로가기: 지금 진행 중인 헌혈 프로모션을 한 번에 볼 수 있어요."
     ] },
     { id: 1, date: "2026-12-02", items: [
@@ -2672,7 +2672,7 @@ var Store = (function () {
       if (age > 7) return;   // too old to be useful
       var t = d.rbc.total, lv = String(t.level);
       var cls = { "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[lv] || "blue";
-      var chips = ["O", "A", "B", "AB"].map(function (k) {
+      var chips = ["A", "B", "O", "AB"].map(function (k) {
         var x = d.rbc[k]; if (!x) return null;
         return el("span", { class: "stk-chip lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[x.level] || "blue") }, [el("b", { text: k }), " " + (+x.days).toFixed(1) + "일"]);
       });
@@ -2684,7 +2684,7 @@ var Store = (function () {
     }).catch(function () {});
   }
   function stockDialog(d) {
-    var rows = ["total", "O", "A", "B", "AB"].map(function (k) {
+    var rows = ["total", "A", "B", "O", "AB"].map(function (k) {
       var x = d.rbc[k] || {};
       return el("tr", {}, [el("th", { text: k === "total" ? "합계" : k + "형" }), el("td", { class: "num", text: (+x.need || 0).toLocaleString("ko-KR") }),
         el("td", { class: "num", text: (+x.stock || 0).toLocaleString("ko-KR") }), el("td", { class: "num strong", text: (+x.days || 0).toFixed(1) + "일" }), el("td", { text: x.level || "" })]);
@@ -2694,7 +2694,7 @@ var Store = (function () {
       el("div", { class: "tbl-wrap" }, [el("table", { class: "tbl" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "1일 소요량" }), el("th", { text: "보유량" }), el("th", { text: "보유일수" }), el("th", { text: "단계" })])]), el("tbody", {}, rows)])]),
       el("ul", { class: "small notice-list" }, [
         el("li", { text: "적정 보유량은 5일분 이상이에요. 5일 미만 관심, 3일 미만 주의, 2일 미만 경계, 1일 미만 심각 단계예요." }),
-        el("li", { text: "매일 낮 12시쯤 대한적십자사 혈액관리본부의 공개 자료를 받아 그대로 보여 줘요." })
+        el("li", { text: "대한적십자사 혈액관리본부가 매일 0시 기준으로 공개하는 자료를 새벽에 받아 그대로 보여 줘요." })
       ]),
       el("p", { class: "fine" }, ["출처: ", extLink(d.url || "https://www.bloodinfo.net/knrcbs/bi/info/bldHoldSttus.do?mi=1046", "대한적십자사 혈액관리본부 혈액보유현황 ↗", "link")])
     ]);
@@ -2702,7 +2702,7 @@ var Store = (function () {
   /* 헌혈의집 찾기: searches the built-in list (적십자 open data with phone numbers + 한마음혈액원). Nothing is sent anywhere. */
   function openCenters() {
     var q = el("input", { type: "search", id: "ctr-q", autocomplete: "off", placeholder: "이름·지역·주소로 검색 (예: 강남, 서귀포, 역)", "aria-label": "헌혈의집 검색" });
-    var list = el("div", { class: "stack tight", "aria-live": "polite" });
+    var list = el("div", { class: "stack tight ctr-list", "aria-live": "polite" });   // fixed height: only the results change while typing
     function norm(x) { return String(x || "").replace(/\s+/g, "").toLowerCase(); }
     function mapQuery(c) { return (c.o === "한마음" ? c.n.replace(/^한마음\s*/, "한마음혈액원 ") : "헌혈의집 " + c.n); }
     function draw() {
