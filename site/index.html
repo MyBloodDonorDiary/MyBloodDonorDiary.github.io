@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-qIq6H4ep9M2XdXw5k/FnQm3dBC7byyoMfav3KdSUbdE='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-3YC4OqwD5xun/16qvIByUJ2y9LLoszftfeYYrCl/EYI='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -52,9 +52,21 @@ body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 
 .tbl.stk-tbl th, .tbl.stk-tbl td { padding: 7px 4px; font-size: 13px; }
 .tbl.stk-tbl td.num { letter-spacing: -0.02em; }
 .stk-tbl .stk-lv { font-size: 12px; padding: 2px 7px; }
+.tagrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .tagrow #tagline { margin: 0; flex: 1 1 12em; min-width: 0; width: auto; } #abo-slot:empty { display: none; }
+.abo-badge { display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 10px; border-radius: 99px; background: var(--accent); color: var(--accent-ink, #fff); font-size: 15px; line-height: 1.4; white-space: nowrap; }
+.abo-badge b { font-weight: 800; } .abo-badge small { font-size: 0.72em; font-weight: 700; opacity: .9; }
+.stk-chip.mine { font-weight: 800; background: var(--lv); color: #fff; transform: scale(1.06); }
+.stk-chip.mine b { font-size: 14px; } .stk-chip.mine.lv-yellow { color: #1a1300; }
+.tbl.stk-tbl tr.mine th, .tbl.stk-tbl tr.mine td { font-weight: 800; color: var(--ink); background: var(--surface-2); }
+.rh-check { display: flex; align-items: center; min-height: 44px; }
+.hfold > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.hfold > summary::-webkit-details-marker { display: none; }
+.hfold > summary h3::after { content: " ▾"; color: var(--ink-2); font-size: .8em; }
+.hfold[open] > summary h3::after { content: " ▴"; }
+.hfold[open] > summary { margin-bottom: 10px; }
 .stk-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; }
 .stk-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.stk-chip { text-align: center; white-space: nowrap; }
+.stk-chip { text-align: center; white-space: nowrap; padding: 4px 2px; min-width: 0; overflow: hidden; text-overflow: clip; letter-spacing: -0.02em; }
 .stk-chip { font-size: 12.5px; padding: 3px 9px; border-radius: 99px; border: 1.5px solid var(--lv); color: var(--ink); }
 .ctr-acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
 .ctr-acts .btn { padding: 7px 4px; font-size: 13px; text-align: center; min-width: 0; white-space: nowrap; }
@@ -552,6 +564,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=730d2479ea" defer></script>
+<script src="app.js?v=5863cff87f" defer></script>
 </body>
 </html>

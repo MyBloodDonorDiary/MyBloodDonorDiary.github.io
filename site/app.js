@@ -1184,6 +1184,13 @@ var Store = (function () {
     return svg;
   }
   var APP_NAME = "나의 헌혈 일기";
+  // my blood type, shown on the first screen and highlighted in the blood stock card (health info: needs the health consent)
+  function myAbo() { var st = S.settings || {}; return S.consentHealth && /^(A|B|O|AB)$/.test(st.abo || "") ? st.abo : ""; }
+  function aboBadge() {
+    var a = myAbo(); if (!a) return null;
+    return el("span", { class: "abo-badge", title: "내 혈액형", "aria-label": "내 혈액형 " + a + "형 " + (S.settings.rhneg ? "Rh 음성" : "Rh 양성") }, [
+      el("b", { text: a }), el("small", { text: S.settings.rhneg ? "Rh−" : "Rh+" })]);
+  }
   function appTitle() {
     var n = (S.mode === "cloud" && S.settings && S.settings.nick) || (S.local && S.local.nick) || (S.settings && S.settings.nick) || "";
     return n ? n + "님의 헌혈 일기" : APP_NAME;
@@ -1404,10 +1411,15 @@ var Store = (function () {
   }
 
   /* ---------- privacy notice & consent (required before use, per device) ---------- */
-  var CONSENT_V = 7;   // 7: health data consent is optional; legal basis per item; retention on the consent screen
+  var CONSENT_V = 8;   // 7: health data consent is optional; legal basis per item; retention on the consent screen
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 3, date: "2026-12-03", items: [
+      "내 혈액형: 설정 → 내 정보에서 혈액형과 Rh−를 고르면 첫 화면에 표시되고, 혈액 보유량에서 내 혈액형이 강조돼요.",
+      "헌혈카페(한마음혈액원)도 '헌혈의집 찾기'에서 '헌혈카페'로 검색할 수 있어요.",
+      "일기에서 검사 결과·몸 상태는 제목을 눌러 펼치도록 정리했어요."
+    ] },
     { id: 2, date: "2026-12-03", items: [
       "헌혈의집 찾기: 일기 탭에서 헌혈의집과 한마음혈액원을 이름·지역으로 찾고, 바로 전화하거나 지도에서 운영시간을 볼 수 있어요.",
       "혈액 보유량: 대한적십자사가 매일 0시 기준으로 공개하는 혈액형별 보유 현황이 일기 탭에 표시돼요.",
@@ -1448,7 +1460,8 @@ var Store = (function () {
     7: ["건강 정보 동의를 [선택]으로 바꿨습니다. 동의하지 않아도 앱을 쓸 수 있고, 건강 정보 입력란만 숨겨집니다.",
         "항목별 처리 근거와 보유 기간을 동의 화면에 적었습니다.",
         "로그인 없이 시작할 때 보내는 시작 신호와 접속 IP 기록, 국외 이전 정보를 자세히 적었습니다.",
-        "새 기기는 복구 코드로만 연결되도록 바뀐 내용을 반영했습니다."]
+        "새 기기는 복구 코드로만 연결되도록 바뀐 내용을 반영했습니다."],
+    8: ["혈액형(ABO·Rh, 선택 입력)을 건강 정보 항목에 넣었습니다. 내 정보에서 고르면 첫 화면과 혈액 보유량에 표시돼요."]
   };
   function privacySections() {
     return [
@@ -1463,7 +1476,7 @@ var Store = (function () {
         "처리 근거: Google 로그인 정보(이메일·계정 식별번호), 접속 IP·접속 일시, 로그인 없이 시작할 때의 시작 신호는 서비스 제공(계약 이행)을 위해 처리합니다(개인정보 보호법 제15조제1항제4호). 그 밖의 기록은 이 동의에 따라 처리합니다.",
         "동의를 거부할 권리가 있습니다. 다만 기록 저장이 이 앱의 기본 기능이라 이 항목에 동의하지 않으면 이용할 수 없습니다." ] },
       { t: "민감정보(건강정보) 처리", opt: true, items: [
-        "항목: 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
+        "항목: 혈액형(ABO·Rh, 선택 입력), 혈액 검사 8항목, 혈압·맥박·체중·수면 시간, 헌혈 후 증상",
         "목적: 검사 수치 변화 확인, 헌혈 전후 몸 상태 기록, 예상 소요시간 산출",
         "보관: 다른 기록과 똑같이 단말기에서 암호화해 저장하며, 이용자가 지우거나 회원 탈퇴할 때까지 보관합니다.",
         "선택 동의입니다. 동의하지 않아도 앱을 이용할 수 있으며, 이 경우 검사 결과·몸 상태·헌혈 후 컨디션 입력란만 쓸 수 없습니다.",
@@ -2016,7 +2029,7 @@ var Store = (function () {
       el("div", { class: "brandrow" }, [
         el("div", { class: "brand" }, [
           el("h1", {}, [logoMark(30), el("span", { id: "app-title", text: appTitle() })]),
-          el("p", { id: "tagline", class: "muted small" })
+          el("div", { class: "tagrow" }, [el("span", { id: "abo-slot" }, [aboBadge()]), el("p", { id: "tagline", class: "muted small" })])
         ]),
         el("button", { class: "lockicon", type: "button", "aria-label": "지금 잠그기", title: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } }, [lockIcon])
       ]),
@@ -2054,7 +2067,8 @@ var Store = (function () {
   function confirmLeave() { toast("저장하지 않은 내용이 있어 먼저 저장하거나 되돌리세요."); return false; }
   function refresh(force) {
     if (!S.unlocked || !$("view")) return;
-    var at = $("app-title"); if (at && at.textContent !== appTitle()) at.textContent = appTitle();   // nickname may arrive with synced settings
+    var at = $("app-title"); if (at && at.textContent !== appTitle()) at.textContent = appTitle();
+    var ab = $("abo-slot"); if (ab) { clear(ab); var bb = aboBadge(); if (bb) ab.appendChild(bb); }   // nickname may arrive with synced settings
     var ne = C.nextEligible(S.days, today());
     $("tagline").textContent = ne ? "마지막 헌혈 " + fmtLong(ne.last.date) + " · " + C.TYPES[ne.last.type].label : "날짜를 눌러 기록을 시작하세요.";
     if (S.bad) setSync("확인할 수 없는 기록 " + S.bad + "건이 있습니다. 다른 복구 코드로 만든 기록일 수 있습니다.");
@@ -2509,7 +2523,13 @@ var Store = (function () {
     var ocr = el("button", { class: "btn", type: "button", text: "결과지 사진으로 채우기", onclick: function () { ocrFlow(D); } });
     var noHealth = !S.consentHealth;
     if (!resv && noHealth) box.appendChild(section("건강 정보", [el("p", { class: "small muted", text: "검사 결과·몸 상태·헌혈 후 컨디션은 건강 정보 처리에 동의하면 쓸 수 있어요. 설정 → 잠금과 화면에서 동의할 수 있습니다." })]));
-    if (!resv && !noHealth) box.appendChild(section("검사 결과", [
+    function nFilled(bag) { return Object.keys(bag || {}).filter(function (k) { return bag[k] !== "" && bag[k] != null; }).length; }
+    // folded by default so the day doesn't look crowded; the title tells whether anything is filled in
+    function healthFold(title, count, kids) {
+      var f = el("details", { class: "sec hfold" }, [el("summary", { class: "sec-h" }, [el("h3", { text: title }), el("span", { class: "fine", text: count ? count + "개 입력됨" : "누르면 열려요" })])].concat(kids));
+      return f;
+    }
+    if (!resv && !noHealth) box.appendChild(healthFold("검사 결과", nFilled(D.labs), [
       el("div", { class: "row between" }, [ocr, el("span", { class: "fine", text: "항목 이름을 누르면 설명" })]),
       labGrid,
       el("div", { id: "lab-sum", class: "result", "aria-live": "polite" })
@@ -2519,7 +2539,7 @@ var Store = (function () {
     /* vitals */
     var vg = el("div", { class: "labs" });
     C.VITALS.forEach(function (def) { vg.appendChild(numField(def, D.vit, "vit")); });
-    if (!resv && !noHealth) box.appendChild(section("몸 상태", [vg]));
+    if (!resv && !noHealth) box.appendChild(healthFold("몸 상태", nFilled(D.vit), [vg]));
 
     /* after-donation */
     // asked for a week after the donation (and kept on show once something was noted)
@@ -2674,7 +2694,7 @@ var Store = (function () {
       var cls = { "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[lv] || "blue";
       var chips = ["A", "B", "O", "AB"].map(function (k) {
         var x = d.rbc[k]; if (!x) return null;
-        return el("span", { class: "stk-chip lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[x.level] || "blue") }, [el("b", { text: k }), " " + (+x.days).toFixed(1) + "일"]);
+        return el("span", { class: "stk-chip" + (k === myAbo() ? " mine" : "") + " lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[x.level] || "blue") }, [el("b", { text: k }), " " + (+x.days).toFixed(1)]);
       });
       slot.appendChild(el("button", { class: "stock lv-" + cls, type: "button", "aria-label": "혈액 보유현황 자세히", onclick: function () { stockDialog(d); } }, [
         el("span", { class: "stk-head" }, [el("span", { class: "small strong", text: "혈액 보유량" }), el("span", { class: "fine", text: fmtMD(d.date) + " 기준" })]),
@@ -2687,12 +2707,13 @@ var Store = (function () {
   function stockDialog(d) {
     var rows = ["total", "A", "B", "O", "AB"].map(function (k) {
       var x = d.rbc[k] || {};
-      return el("tr", {}, [el("th", { text: k === "total" ? "합계" : k + "형" }),
+      return el("tr", { class: k === myAbo() ? "mine" : "" }, [el("th", { text: k === "total" ? "합계" : k + "형" + (k === myAbo() ? " (나)" : "") }),
         el("td", {}, [el("span", { class: "stk-lv " + lvClass(x.level), text: (+x.days || 0).toFixed(1) + "일 · " + (x.level || "") })]),
         el("td", { class: "num", text: (+x.stock || 0).toLocaleString("ko-KR") }), el("td", { class: "num", text: (+x.need || 0).toLocaleString("ko-KR") })]);
     });
     openModal("혈액 보유현황", [
       el("p", { class: "small", text: d.date.replace(/-/g, ".") + " 0시 기준 · 적혈구제제 · 단위 Unit" }),
+      myAbo() && S.settings.rhneg ? el("p", { class: "fine", text: "Rh 음성 혈액은 따로 공개되지 않아 ABO 혈액형 기준으로 보여 드려요." }) : null,
       el("div", { class: "tbl-wrap" }, [el("table", { class: "tbl stk-tbl" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "보유일수" }), el("th", { text: "보유량" }), el("th", { text: "하루 소요" })])]), el("tbody", {}, rows)])]),
       el("ul", { class: "small notice-list" }, [
         el("li", {}, [el("span", { text: "단계 기준: " }), el("span", { class: "stk-legend" }, [["ok", "적정", "5일분 이상"], ["blue", "관심", "5일 미만"], ["yellow", "주의", "3일 미만"], ["orange", "경계", "2일 미만"], ["red", "심각", "1일 미만"]].map(function (x) {
@@ -2705,14 +2726,16 @@ var Store = (function () {
   }
   /* 헌혈의집 찾기: searches the built-in list (적십자 open data with phone numbers + 한마음혈액원). Nothing is sent anywhere. */
   function openCenters() {
-    var q = el("input", { type: "search", id: "ctr-q", autocomplete: "off", placeholder: "이름·지역·주소로 검색 (예: 강남, 서귀포, 역)", "aria-label": "헌혈의집 검색" });
+    var q = el("input", { type: "search", id: "ctr-q", autocomplete: "off", placeholder: "이름·지역·주소로 검색 (예: 강남, 서귀포, 헌혈카페)", "aria-label": "헌혈의집·헌혈카페 검색" });
     var list = el("div", { class: "stack tight ctr-list", "aria-live": "polite" });   // fixed height: only the results change while typing
     function norm(x) { return String(x || "").replace(/\s+/g, "").toLowerCase(); }
-    function mapQuery(c) { return (c.o === "한마음" ? c.n.replace(/^한마음\s*/, "한마음혈액원 ") : "헌혈의집 " + c.n); }
+    // 한마음혈액원's donation places are called 헌혈카페 (stored as "한마음 ○○점" so saved places keep working)
+    function shown(c) { return c.o === "한마음" ? c.n.replace(/^한마음\s*/, "헌혈카페 ") : c.n; }
+    function mapQuery(c) { return c.o === "한마음" ? shown(c) : "헌혈의집 " + c.n; }
     function draw() {
       clear(list);
       var k = norm(q.value), fav = S.settings.fav || [];
-      var hits = CENTERS.filter(function (c) { return c && c.n && (!k || norm(c.n + c.r + c.a + (c.o === "한마음" ? "한마음혈액원" : "헌혈의집")).indexOf(k) >= 0); });
+      var hits = CENTERS.filter(function (c) { return c && c.n && (!k || norm(c.n + shown(c) + c.r + c.a + (c.o === "한마음" ? "한마음혈액원헌혈카페" : "헌혈의집적십자")).indexOf(k) >= 0); });
       hits.sort(function (a, b) { return (fav.indexOf(b.n) >= 0) - (fav.indexOf(a.n) >= 0) || a.r.localeCompare(b.r, "ko") || a.n.localeCompare(b.n, "ko"); });
       if (!k) hits = hits.filter(function (c) { return fav.indexOf(c.n) >= 0; });
       if (!hits.length) { list.appendChild(el("p", { class: "small muted", text: k ? "찾는 곳이 없어요. 다른 말로 검색해 보세요." : "검색하거나, 결과에서 ☆를 눌러 자주 가는 곳을 저장하세요." })); return; }
@@ -2720,7 +2743,7 @@ var Store = (function () {
         var on = fav.indexOf(c.n) >= 0, mq = encodeURIComponent(mapQuery(c));
         list.appendChild(el("div", { class: "ctr" }, [
           el("div", { class: "row between" }, [
-            el("p", { class: "strong" }, [c.n + " ", el("span", { class: "tag", text: c.o === "한마음" ? "한마음혈액원" : "적십자" })]),
+            el("p", { class: "strong" }, [shown(c) + " ", el("span", { class: "tag", text: c.o === "한마음" ? "한마음혈액원" : "적십자" })]),
             el("button", { class: "link", type: "button", "aria-pressed": on ? "true" : "false", "aria-label": c.n + (on ? " 즐겨찾기 해제" : " 즐겨찾기"), text: on ? "★" : "☆",
               onclick: function () { toggleFav(c.n); draw(); } })
           ]),
@@ -2735,7 +2758,7 @@ var Store = (function () {
       if (hits.length > 40) list.appendChild(el("p", { class: "fine", text: "결과가 많아 40곳만 보여요. 더 자세히 검색해 보세요." }));
     }
     q.addEventListener("input", draw);
-    openModal("헌혈의집 찾기", [
+    openModal("헌혈의집·헌혈카페 찾기", [
       q, list,
       el("p", { class: "fine" }, ["운영시간은 지도 앱의 장소 정보나 ", extLink(LINKS.centerFinder, "적십자 헌혈의집 찾기 ↗", "link"), "에서 확인하세요. 헌혈의집 목록과 전화번호: 대한적십자사 공공데이터(2026.7.1 기준)."])
     ]);
@@ -3481,18 +3504,29 @@ var Store = (function () {
 
     /* profile: hidden once filled; editing needs the PIN */
     var prof;
-    var filled = st.sex || st.height || st.weight;
+    var filled = st.sex || st.height || st.weight || st.abo;
     function profileForm() {
       var nick = el("input", { type: "text", id: "s-nick", maxlength: "12", value: (S.local && S.local.nick) || st.nick || "" });
       var sex = el("select", { id: "s-sex" }, [el("option", { value: "", text: "선택 안 함" }), el("option", { value: "m", text: "남성" }), el("option", { value: "f", text: "여성" })]);
       sex.value = st.sex || "";
       var h = el("input", { type: "number", id: "s-h", inputmode: "decimal", min: "100", max: "230", step: "0.1", value: st.height || "" });
       var w = el("input", { type: "number", id: "s-w", inputmode: "decimal", min: "30", max: "250", step: "0.1", value: st.weight || "" });
+      var abo = el("select", { id: "s-abo" }, [["", "선택 안 함"], ["A", "A형"], ["B", "B형"], ["O", "O형"], ["AB", "AB형"]].map(function (o) { return el("option", { value: o[0], text: o[1] }); }));
+      abo.value = st.abo || "";
+      var rh = el("input", { type: "checkbox", id: "s-rh" }); rh.checked = !!st.rhneg;
+      var aboOk = !!S.consentHealth;
+      if (!aboOk) { abo.disabled = true; rh.disabled = true; }
       return [
         el("div", { class: "grid2" }, [el("div", { class: "field" }, [el("label", { for: "s-nick", text: "닉네임" }), nick]), el("div", { class: "field" }, [el("label", { for: "s-sex", text: "성별" }), sex])]),
         el("div", { class: "grid2" }, [el("div", { class: "field" }, [el("label", { for: "s-h", text: "키 (cm)" }), h]), el("div", { class: "field" }, [el("label", { for: "s-w", text: "몸무게 (kg)" }), w])]),
+        el("div", { class: "grid2" }, [
+          el("div", { class: "field" }, [el("label", { for: "s-abo", text: "혈액형" }), abo]),
+          el("div", { class: "field" }, [el("span", { class: "lbl", text: "Rh 음성" }), el("label", { class: "check rh-check", for: "s-rh" }, [rh, el("span", { text: " Rh− (음성)이에요" })])])
+        ]),
+        aboOk ? el("p", { class: "fine", text: "혈액형은 첫 화면과 혈액 보유량에 표시돼요. Rh 음성이면 체크하세요." }) : el("p", { class: "fine", text: "혈액형은 건강 정보라서, 설정 → 잠금과 화면에서 건강 정보 처리에 동의하면 고를 수 있어요." }),
         el("button", { class: "btn primary", type: "button", text: "저장", onclick: async function () {
           st.sex = sex.value; st.height = h.value ? +h.value : ""; st.weight = w.value ? +w.value : "";
+          if (aboOk) { st.abo = abo.value; st.rhneg = !!(abo.value && rh.checked); }
           S.local.nick = nick.value.trim().slice(0, 12); st.nick = S.local.nick;
           try { await saveSettings(); await Store.kvSet("local", S.local); toast("저장했습니다"); buildShell(); } catch (e) { toast("저장하지 못했습니다"); }
         } })
@@ -3500,7 +3534,7 @@ var Store = (function () {
     }
     if (filled) {
       prof = fold("내 정보", [
-        el("p", { class: "small", text: "닉네임 " + ((S.local && S.local.nick) || st.nick || "없음") + " · 성별·키·몸무게 저장됨" }),
+        el("p", { class: "small", text: "닉네임 " + ((S.local && S.local.nick) || st.nick || "없음") + (myAbo() ? " · 혈액형 " + myAbo() + "형 " + (st.rhneg ? "Rh−" : "Rh+") : "") + " · 성별·키·몸무게 저장됨" }),
         el("button", { class: "btn", type: "button", text: "수정 (PIN 확인)", onclick: function () {
           askPin("내 정보 수정", function (raw) { C.wipe(raw); closeModal(); var body = prof.querySelector(".fold-b"); clear(body); profileForm().forEach(function (n) { body.appendChild(n); }); prof.open = true; });
         } })
@@ -3630,7 +3664,7 @@ var Store = (function () {
       if (vault && vault.wrapR) {
         kids.push(el("p", { class: "small", text: "다른 기기에서 이미 동기화 중인 기록이 있습니다. 그 기기에서 받은 복구 코드를 넣으면 이 기기 기록을 합칩니다(같은 날짜는 계정 쪽 기록을 남깁니다)." }));
         kids.push(el("div", { class: "field" }, [el("label", { for: "sc", text: "복구 코드" }), code]));
-      } else kids.push(el("p", { class: "small", text: "이 기기 기록을 암호화된 채로 계정 공간에 올리고, 새 복구 코드를 만듭니다. 다른 기기는 이 코드로 연결합니다." }));
+      } else kids.push(el("p", { class: "small", text: "이 기기 기록을 암호화된 채로 계정 공간에 올립니다. 지금 쓰는 복구 코드(설정 → 복구 코드 보기)가 그대로 이 계정의 복구 코드가 되고, 다른 기기는 이 코드로 연결합니다." }));
       if (S.local.q) kids.push(el("div", { class: "field" }, [el("label", { for: "sa", text: "찾기 질문: " + S.local.q }), ans]));
       kids.push(err, go);
       openModal("휴대폰·PC 동기화", kids);
@@ -3642,7 +3676,14 @@ var Store = (function () {
           var target = raw, newCode = null;
           if (vault && vault.wrapR) target = await C.unwrapWith(C.normCode(code.value), vault.wrapR, "recovery");
           else if (vault) throw new Error("unknown_vault");
-          else { newCode = C.newRecoveryCode(); await cloud.createVault({ v: 2, wrapR: await C.wrapWith(C.normCode(newCode), C.CODE_ITER, raw, "recovery"), created: Date.now() }); }
+          else {
+            // keep the code this device already showed (the person may have written it down); make one only if there is none
+            var keep = S.settings && S.settings.rcode && C.normCode(S.settings.rcode).length >= 12;
+            newCode = keep ? S.settings.rcode : C.newRecoveryCode();
+            await cloud.createVault({ v: 2, wrapR: await C.wrapWith(C.normCode(newCode), C.CODE_ITER, raw, "recovery"), created: Date.now() });
+            if (!keep) { S.settings.rcode = newCode; await saveSettings(); }   // uploaded with meta below, so 복구 코드 보기 shows the right one
+            var keptOld = keep;
+          }
           var tKey = await C.importDataKey(target.slice ? target.slice(0) : target);
           var existing = {};
           if (target !== raw) {
@@ -3673,7 +3714,9 @@ var Store = (function () {
           closeModal();
           if (newCode) {
             var out = el("output", { class: "code", text: newCode });
-            openModal("복구 코드", [el("p", { class: "small", text: "다른 기기에서 이 링크를 열면 이 코드를 한 번 넣어 연결합니다. 꼭 적어 두세요." }),
+            openModal("복구 코드", [el("p", { class: "small", text: keptOld
+                ? "지금까지 쓰던 복구 코드가 그대로 이 계정의 복구 코드가 됩니다. 다른 기기에서 Google로 로그인한 뒤 이 코드를 한 번 넣으면 연결됩니다."
+                : "다른 기기에서 Google로 로그인한 뒤 이 코드를 한 번 넣으면 연결됩니다. 꼭 적어 두세요." }),
               el("div", { class: "row" }, [out, el("button", { class: "btn", type: "button", text: "복사", onclick: function () { copyText(newCode, out); } })]),
               el("button", { class: "btn primary", type: "button", text: "적어 두었어요", onclick: function () { closeModal(); endSession(); boot(); } })]);
           } else { toast(moved + "건의 기록을 합쳤습니다. 다시 열면 동기화가 켜집니다.", 5000); endSession(); boot(); }
