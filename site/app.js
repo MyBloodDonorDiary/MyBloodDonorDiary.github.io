@@ -2683,17 +2683,21 @@ var Store = (function () {
       ]));
     }).catch(function () {});
   }
+  function lvClass(lv) { return "lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[lv] || "blue"); }
   function stockDialog(d) {
     var rows = ["total", "A", "B", "O", "AB"].map(function (k) {
       var x = d.rbc[k] || {};
-      return el("tr", {}, [el("th", { text: k === "total" ? "합계" : k + "형" }), el("td", { class: "num", text: (+x.need || 0).toLocaleString("ko-KR") }),
-        el("td", { class: "num", text: (+x.stock || 0).toLocaleString("ko-KR") }), el("td", { class: "num strong", text: (+x.days || 0).toFixed(1) + "일" }), el("td", { text: x.level || "" })]);
+      return el("tr", {}, [el("th", { text: k === "total" ? "합계" : k + "형" }),
+        el("td", {}, [el("span", { class: "stk-lv " + lvClass(x.level), text: (+x.days || 0).toFixed(1) + "일 · " + (x.level || "") })]),
+        el("td", { class: "num", text: (+x.stock || 0).toLocaleString("ko-KR") }), el("td", { class: "num", text: (+x.need || 0).toLocaleString("ko-KR") })]);
     });
     openModal("혈액 보유현황", [
       el("p", { class: "small", text: d.date.replace(/-/g, ".") + " 0시 기준 · 적혈구제제 · 단위 Unit" }),
-      el("div", { class: "tbl-wrap" }, [el("table", { class: "tbl" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "1일 소요량" }), el("th", { text: "보유량" }), el("th", { text: "보유일수" }), el("th", { text: "단계" })])]), el("tbody", {}, rows)])]),
+      el("div", { class: "tbl-wrap" }, [el("table", { class: "tbl stk-tbl" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "보유일수" }), el("th", { text: "보유량" }), el("th", { text: "하루 소요" })])]), el("tbody", {}, rows)])]),
       el("ul", { class: "small notice-list" }, [
-        el("li", { text: "적정 보유량은 5일분 이상이에요. 5일 미만 관심, 3일 미만 주의, 2일 미만 경계, 1일 미만 심각 단계예요." }),
+        el("li", {}, [el("span", { text: "단계 기준: " }), el("span", { class: "stk-legend" }, [["ok", "적정", "5일분 이상"], ["blue", "관심", "5일 미만"], ["yellow", "주의", "3일 미만"], ["orange", "경계", "2일 미만"], ["red", "심각", "1일 미만"]].map(function (x) {
+          return el("span", { class: "nowrap" }, [el("span", { class: "stk-lv lv-" + x[0], text: x[1] }), " " + x[2]]);
+        }))]),
         el("li", { text: "대한적십자사 혈액관리본부가 매일 0시 기준으로 공개하는 자료를 새벽에 받아 그대로 보여 줘요." })
       ]),
       el("p", { class: "fine" }, ["출처: ", extLink(d.url || "https://www.bloodinfo.net/knrcbs/bi/info/bldHoldSttus.do?mi=1046", "대한적십자사 혈액관리본부 혈액보유현황 ↗", "link")])
