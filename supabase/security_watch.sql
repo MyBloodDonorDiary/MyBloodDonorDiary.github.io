@@ -187,3 +187,6 @@ alter table watch.data_daily add column if not exists est boolean not null defau
 -- 2026-12-04: watch.snap() also stores watch.state 'last_check' (heartbeat of the hourly check);
 -- operator_stats gained 'last_check', 'near_quota' (accounts over 80% of a storage limit) and 'top_pct'.
 -- 2026-12-04: operator_stats excludes operator accounts from user counts (users, new_*, active_*, synced_7, with_diary, daily n).
+-- 2026-12-04 drill 2 follow-ups:
+--  * count_local_start: at most 10 signals a minute site-wide (watch.rate) and 1000 a day.
+--  * watch.on_ddl also logs policy changes and GRANT/REVOKE (commands without a schema of their own).
