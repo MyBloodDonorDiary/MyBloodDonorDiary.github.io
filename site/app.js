@@ -3757,11 +3757,8 @@ var Store = (function () {
         el("button", { class: "btn", type: "button", text: "지금 잠그기", onclick: function () { lock("잠갔습니다."); } })
       ]),
       help("보안은 어떻게 되나요?", "기록과 사진은 이 기기에서 AES-256으로 암호화해 저장하고, PIN 자체는 어디에도 저장하지 않습니다. PIN을 5번 틀리면 30초부터 최대 1시간까지 기다려야 합니다. 외부 스크립트는 쓰지 않습니다."),
-      el("div", { class: "row between" }, [
-        el("span", { class: "small", text: "건강 정보 처리 동의 [선택]: " + (S.consentHealth ? "동의함" : "동의 안 함") }),
-        el("button", { class: "btn", type: "button", text: S.consentHealth ? "동의 철회" : "동의하기", onclick: healthConsentDialog })
-      ]),
       el("div", { class: "doc-links" }, [
+        el("button", { class: "link small", type: "button", text: "건강 정보 동의 관리", onclick: healthConsentDialog }),
         el("button", { class: "link small", type: "button", text: "업데이트 소식 보기", onclick: function () { showNews(true); } }),
         el("button", { class: "link small", type: "button", text: "개인정보 안내 보기", onclick: function () { openModal("개인정보 처리 안내", [privacyNotice()]); } }),
         extLink("privacy.html", "개인정보 처리방침 ↗", "link small"),
