@@ -1236,6 +1236,18 @@ var Store = (function () {
     ]));
     var f = L.querySelector("input:not([type=checkbox])");
     if (f) setTimeout(function () { try { f.focus(); } catch (e) {} }, 50);
+    if (Store.sandbox) setTimeout(sandboxAuto, 120);
+  }
+  /* test page only: PIN, question and recovery code fill themselves so testing starts right away */
+  var SANDBOX_PIN = "975312";
+  function sandboxAuto() {
+    var L = $("lock"); if (!L || L.hidden) return;
+    function put(id, v) { var x = $(id); if (!x || x.value) return false; x.value = v; x.dispatchEvent(new Event("input", { bubbles: true })); return true; }
+    function submit(x) { var form = x && x.closest("form"); if (form) { if (form.requestSubmit) form.requestSubmit(); else form.querySelector("[type=submit]").click(); } }
+    if ($("p1") && $("p2")) { put("p1", SANDBOX_PIN); put("p2", SANDBOX_PIN); submit($("p1")); return; }
+    if ($("q-ans")) { put("q-ans", "sandboxtest"); submit($("q-ans")); return; }
+    if ($("rcode") && $("saved")) { var ok = $("saved"); if (!ok.checked) { ok.checked = true; ok.dispatchEvent(new Event("change", { bubbles: true })); } var go = L.querySelector("button.btn.primary"); if (go && !go.disabled) go.click(); return; }
+    if ($("pin") && !$("p1")) { if (put("pin", SANDBOX_PIN)) submit($("pin")); }
   }
   /* live "일치합니다" check under a PIN-confirm pair; call after both inputs are in the DOM */
   function pinMatch(a, b) {
@@ -4350,7 +4362,7 @@ var Store = (function () {
     if (!Store.sandbox || document.getElementById("sandboxbar")) return;
     document.title = "[테스트] " + document.title;
     var bar = el("div", { id: "sandboxbar", class: "guestbar sandboxbar", role: "status" }, [
-      el("span", { text: "🧪 테스트 페이지 · 여기 기록은 실제 일기에 반영되지 않아요" }),
+      el("span", { text: "🧪 테스트 페이지 · 여기 기록은 실제 일기에 반영되지 않아요 · PIN " + SANDBOX_PIN + " (자동 입력)" }),
       el("span", { class: "row" }, [
         el("button", { class: "btn small", type: "button", text: "처음부터 다시", onclick: function (e) {
           armed(e.currentTarget, "한 번 더 누르면 테스트 기록을 모두 지워요", async function () {
