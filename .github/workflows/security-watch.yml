@@ -62,40 +62,42 @@ jobs:
             exit 1
           fi
 
-          ev=$(jq '.events | length' r.json); dr=$(jq '.drift | length' r.json); sp=$(jq '.spikes | length' r.json)
-          echo "events=$ev drift=$dr spikes=$sp"
-          [ "$ev" = 0 ] && [ "$dr" = 0 ] && [ "$sp" = 0 ] && { echo "All clear."; exit 0; }
+          # one line per finding: section<TAB>text
+          {
+            jq -r '.drift[]  | "drift\t" + .' r.json
+            jq -r '.events[] | [.at, .detail] | @tsv' r.json | while IFS=$'\t' read -r at detail; do
+              printf 'event\t%s · %s\n' "$(TZ=Asia/Seoul date -d "$at" '+%m-%d %H:%M')" "$detail"; done
+            jq -r '.spikes[] | "spike\t" + .' r.json
+          } > found.tsv
+          echo "findings: $(wc -l < found.tsv)"
+          [ -s found.tsv ] || { echo "All clear."; exit 0; }
 
+          # report each finding once, even though the hourly windows overlap
+          gh api "repos/$REPO/issues?state=all&per_page=50" --jq '.[].body // ""' > seen.txt || true
+          : > new.tsv
+          while IFS= read -r line; do
+            # spikes are re-reported at most once a day
+            k=$(printf '%s%s' "$line" "$( [ "${line%%$'\t'*}" = spike ] && TZ=Asia/Seoul date +%F )" | sha256sum | cut -c1-12)
+            grep -q "w:$k" seen.txt || printf '%s\t%s\n' "$k" "$line" >> new.tsv
+          done < found.tsv
+          [ -s new.tsv ] || { echo "Nothing new since the last alert."; exit 0; }
+
+          section() {  # $1 kind, $2 heading
+            if grep -q "^[0-9a-f]*"$'\t'"$1"$'\t' new.tsv; then
+              echo "### $2"
+              grep "^[0-9a-f]*"$'\t'"$1"$'\t' new.tsv | while IFS=$'\t' read -r k kind text; do echo "- $text <!-- w:$k -->"; done
+              echo
+            fi
+          }
           {
             echo "$WHO 보안 점검에서 확인이 필요한 일이 생겼어요. ($NOW_KST 기준)"
             echo
-            if [ "$dr" != 0 ]; then
-              echo "### 설정이 처음 저장한 상태와 달라졌어요"
-              jq -r '.drift[] | "- " + .' r.json
-              echo
-            fi
-            if [ "$ev" != 0 ]; then
-              echo "### 최근 ${SINCE_MIN}분 동안 일어난 변경"
-              jq -r '.events[] | [.at, .detail] | @tsv' r.json | while IFS=$'\t' read -r at detail; do
-                echo "- $(TZ=Asia/Seoul date -d "$at" '+%m-%d %H:%M') · $detail"
-              done
-              echo
-            fi
-            if [ "$sp" != 0 ]; then
-              echo "### 평소와 다른 사용량"
-              jq -r '.spikes[] | "- " + .' r.json
-              echo
-            fi
+            section drift "설정이 처음 저장한 상태와 달라졌어요"
+            section event "최근 일어난 변경"
+            section spike "평소와 다른 사용량"
             echo "---"
             echo "**본인이 직접 바꾼 거라면** 이 이슈를 닫고 Claude에게 \"보안 기준값 갱신해줘\"라고 말하면 돼요."
             echo "**모르는 변경이라면** 바로 Supabase 비밀번호를 바꾸고, 운영자 화면의 보안 알림을 확인하세요."
           } > body.md
-
-          # the same findings are reported once, even though the hourly windows overlap
-          key=$(jq -c '[.events, .drift, .spikes]' r.json | sha256sum | cut -c1-16)
-          echo "<!-- watch:$key -->" >> body.md
-          if gh api "repos/$REPO/issues?state=all&per_page=30" --jq '.[].body // ""' | grep -q "watch:$key"; then
-            echo "Already reported ($key)."; exit 0
-          fi
           gh issue create -R "$REPO" --title "🚨 보안 알림 ($NOW_KST)" --body-file body.md
           exit 1
