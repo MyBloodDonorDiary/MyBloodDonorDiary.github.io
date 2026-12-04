@@ -99,5 +99,8 @@ jobs:
             echo "**본인이 직접 바꾼 거라면** 이 이슈를 닫고 Claude에게 \"보안 기준값 갱신해줘\"라고 말하면 돼요."
             echo "**모르는 변경이라면** 바로 Supabase 비밀번호를 바꾸고, 운영자 화면의 보안 알림을 확인하세요."
           } > body.md
-          gh issue create -R "$REPO" --title "🚨 보안 알림 ($NOW_KST)" --body-file body.md
+          # a drill: every new finding carries the [test] tag
+          TAG=""; grep -v -F '[test]' new.tsv | grep -q . || TAG="[test] "
+          [ -n "$TAG" ] && sed -i "1s/^/**[test] 모의 공격 훈련이에요. 실제 침입이 아니에요.**\n\n/" body.md
+          gh issue create -R "$REPO" --title "${TAG}🚨 보안 알림 ($NOW_KST)" --body-file body.md
           exit 1

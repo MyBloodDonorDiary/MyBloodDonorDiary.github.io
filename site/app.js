@@ -3454,6 +3454,10 @@ var Store = (function () {
   /* ---------- security alerts: operators only. The server keeps a log of changes to the operator list,
      access rules and server functions, plus unusual bursts; nothing here contains ids or e-mails. ---------- */
   function pad2(x) { return (x < 10 ? "0" : "") + x; }
+  function secTest(r) {   // a drill: every item carries the [test] tag
+    var all = r ? (r.events || []).map(function (e) { return e.detail; }).concat(r.drift || [], r.spikes || []) : [];
+    return all.length > 0 && all.every(function (x) { return String(x).indexOf("[test]") >= 0; }) ? "[test] " : "";
+  }
   function secCount(r) { return r ? (r.events || []).length + (r.drift || []).length + (r.spikes || []).length : 0; }
   async function fetchSecurity() {
     if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return null;
@@ -3466,7 +3470,7 @@ var Store = (function () {
     if (old) old.remove();
     if (!n) return;
     var bar = el("div", { id: "secalert", class: "secalert", role: "alert" }, [
-      el("span", { text: "🚨 보안 알림 " + n + "건이 있어요." }),
+      el("span", { text: secTest(r) + "🚨 보안 알림 " + n + "건이 있어요." }),
       el("button", { class: "btn small", type: "button", text: "확인하기", onclick: function () { S.openSec = true; go("prefs"); } })]);
     var sync = $("sync"); if (sync && sync.parentNode) sync.parentNode.insertBefore(bar, sync);
   }
@@ -3477,6 +3481,7 @@ var Store = (function () {
       function t(at) { var d = new Date(at); return isNaN(d) ? "" : (d.getMonth() + 1) + "." + d.getDate() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
       function list(title, items) { return items.length ? el("div", { class: "stack" }, [el("p", { class: "small strong", text: title }), el("ul", { class: "notice-list small" }, items.map(function (x) { return el("li", { text: x }); }))]) : null; }
       var kids = n ? [
+        secTest(r) ? el("p", { class: "small strong", text: "[test] 모의 공격 훈련이에요. 실제 침입이 아니에요." }) : null,
         el("p", { class: "notice", text: "본인이 바꾼 게 아니라면 Supabase·GitHub·Google 비밀번호를 바로 바꾸세요. 본인이 바꾼 거라면 '확인했어요'를 누르세요." }),
         list("설정이 처음 저장한 상태와 달라졌어요", r.drift || []),
         list("최근 일어난 변경", (r.events || []).map(function (e) { return t(e.at) + " · " + e.detail; })),
@@ -3488,7 +3493,7 @@ var Store = (function () {
         } })
       ] : [el("p", { class: "small", text: "✅ 최근 이상 징후가 없어요." })];
       kids.push(el("p", { class: "fine", text: "운영자 목록·접근 규칙·서버 함수가 바뀌거나 가입·저장이 갑자기 몰리면 여기와 GitHub 알림(매시간 점검)으로 알려 드려요. 마지막 확인: " + t(r.checked_at) }));
-      var f = fold(n ? "🚨 보안 알림 " + n + "건" : "보안 상태", kids, n > 0 || S.openSec);
+      var f = fold(n ? secTest(r) + "🚨 보안 알림 " + n + "건" : "보안 상태", kids, n > 0 || S.openSec);
       if (n) f.classList.add("sec-bad");
       slot.appendChild(f);
       if (S.openSec) { S.openSec = false; try { f.scrollIntoView({ block: "start" }); } catch (e) {} }
