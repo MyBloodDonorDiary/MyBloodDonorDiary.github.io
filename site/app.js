@@ -1781,6 +1781,7 @@ var Store = (function () {
     migrateV1().catch(function () {});
     if (S.local && !S.local.nick && !S.local.nickAsked) setTimeout(function () { if (S.unlocked) askNickname(); }, 400);
     setTimeout(function () { maybeShowNews().catch(function () {}); }, 1500);
+    setTimeout(function () { securityBanner().catch(function () {}); }, 2500);
     setTimeout(function () { shrinkOldPhotos().catch(function () {}); }, 5000);
     // ask the browser not to evict this site's storage (Safari otherwise may clear it after 7 days unused)
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
@@ -3450,6 +3451,49 @@ var Store = (function () {
     return el("details", { class: "panel fold", open: open ? true : null }, [el("summary", {}, [el("h2", { text: title })]), el("div", { class: "stack fold-b" }, kids)]);
   }
   function help(summary, text) { return el("details", { class: "help" }, [el("summary", { text: summary }), el("p", { class: "small", text: text })]); }
+  /* ---------- security alerts: operators only. The server keeps a log of changes to the operator list,
+     access rules and server functions, plus unusual bursts; nothing here contains ids or e-mails. ---------- */
+  function pad2(x) { return (x < 10 ? "0" : "") + x; }
+  function secCount(r) { return r ? (r.events || []).length + (r.drift || []).length + (r.spikes || []).length : 0; }
+  async function fetchSecurity() {
+    if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return null;
+    var r = await S.backend.rpc("operator_security");
+    return r && typeof r === "object" ? r : null;
+  }
+  async function securityBanner() {
+    if (!S.unlocked || !S.local || !S.local.op) return;
+    var r = await fetchSecurity(), n = secCount(r), old = $("secalert");
+    if (old) old.remove();
+    if (!n) return;
+    var bar = el("div", { id: "secalert", class: "secalert", role: "alert" }, [
+      el("span", { text: "🚨 보안 알림 " + n + "건이 있어요." }),
+      el("button", { class: "btn small", type: "button", text: "확인하기", onclick: function () { S.openSec = true; go("prefs"); } })]);
+    var sync = $("sync"); if (sync && sync.parentNode) sync.parentNode.insertBefore(bar, sync);
+  }
+  function securityPanel(slot) {
+    fetchSecurity().then(function (r) {
+      if (!r) return;
+      var n = secCount(r);
+      function t(at) { var d = new Date(at); return isNaN(d) ? "" : (d.getMonth() + 1) + "." + d.getDate() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+      function list(title, items) { return items.length ? el("div", { class: "stack" }, [el("p", { class: "small strong", text: title }), el("ul", { class: "notice-list small" }, items.map(function (x) { return el("li", { text: x }); }))]) : null; }
+      var kids = n ? [
+        el("p", { class: "notice", text: "본인이 바꾼 게 아니라면 Supabase·GitHub·Google 비밀번호를 바로 바꾸세요. 본인이 바꾼 거라면 '확인했어요'를 누르세요." }),
+        list("설정이 처음 저장한 상태와 달라졌어요", r.drift || []),
+        list("최근 일어난 변경", (r.events || []).map(function (e) { return t(e.at) + " · " + e.detail; })),
+        list("평소와 다른 사용량", r.spikes || []),
+        (r.drift || []).length ? el("p", { class: "fine", text: "'설정이 달라졌어요' 항목은 Claude에게 \"보안 기준값 갱신해줘\"라고 해야 사라집니다." }) : null,
+        el("button", { class: "btn", type: "button", text: "확인했어요", onclick: async function () {
+          try { await S.backend.rpc("operator_security_ack"); toast("확인 처리했어요."); var b = $("secalert"); if (b) b.remove(); renderSettings(); }
+          catch (e) { toast("처리하지 못했어요. 잠시 뒤 다시 해 주세요."); }
+        } })
+      ] : [el("p", { class: "small", text: "✅ 최근 이상 징후가 없어요." })];
+      kids.push(el("p", { class: "fine", text: "운영자 목록·접근 규칙·서버 함수가 바뀌거나 가입·저장이 갑자기 몰리면 여기와 GitHub 알림(매시간 점검)으로 알려 드려요. 마지막 확인: " + t(r.checked_at) }));
+      var f = fold(n ? "🚨 보안 알림 " + n + "건" : "보안 상태", kids, n > 0 || S.openSec);
+      if (n) f.classList.add("sec-bad");
+      slot.appendChild(f);
+      if (S.openSec) { S.openSec = false; try { f.scrollIntoView({ block: "start" }); } catch (e) {} }
+    }).catch(function () {});
+  }
   /* ---------- operator statistics: only accounts listed as operators get numbers back (counts only, never contents) ---------- */
   function operatorPanel(v) {
     if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return;
@@ -3461,6 +3505,7 @@ var Store = (function () {
         return;
       }
       S.isOperator = true; lockWithdraw();
+      var secSlot = el("div"); slot.appendChild(secSlot); securityPanel(secSlot);
       if (S.local && !S.local.op) { S.local.op = 1; Store.kvSet("local", S.local).catch(function () {}); }   // shorter PIN waits on this device
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
       function mb(x) { return ((+x || 0) / 1048576).toFixed(1); }

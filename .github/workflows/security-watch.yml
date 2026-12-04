@@ -1,0 +1,99 @@
+name: security-watch
+
+# Every hour: ask the database whether anything security-relevant changed
+# (operator list, access rules, server functions, the watcher itself) or whether
+# there is an unusual burst of sign-ups or writes. If so, open a GitHub issue,
+# which notifies the operator by email / GitHub app.
+# The server function returns alert sentences only: no ids, no emails.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      since_minutes:
+        description: "How many minutes back to look"
+        default: "65"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: security-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the database
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SINCE_MIN: ${{ inputs.since_minutes || '65' }}
+          SB_URL: https://jnipwaxqsignewdrqxhp.supabase.co
+          SB_KEY: sb_publishable_l41KBy8fgTJSm_Wxd5vTVg_lhhHawi0
+          WHO: "@SeonYeopLee"
+        run: |
+          set -u
+          case "$SINCE_MIN" in ''|*[!0-9]*) SINCE_MIN=65 ;; esac
+          SINCE=$(date -u -d "-${SINCE_MIN} minutes" +%FT%TZ)
+          NOW_KST=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')
+
+          code=$(curl -sS -m 30 -o r.json -w '%{http_code}' -X POST "$SB_URL/rest/v1/rpc/security_report" \
+                 -H "apikey: $SB_KEY" -H "Content-Type: application/json" -d "{\"p_since\":\"$SINCE\"}") || code=000
+
+          open_issue() {  # $1 title prefix, $2 title, $3 body file, $4 1 = skip if one is already open
+            if [ "$4" = 1 ] && [ -n "$(gh issue list -R "$REPO" --state open --search "\"$1\" in:title" --json number --jq '.[0].number')" ]; then
+              echo "An open issue already covers this; not opening another."; return 0
+            fi
+            gh issue create -R "$REPO" --title "$2" --body-file "$3"
+          }
+
+          if [ "$code" != 200 ] || [ "$(jq -r '.ok' r.json 2>/dev/null)" != "true" ]; then
+            {
+              echo "$WHO 매시간 보안 점검이 서버에서 답을 받지 못했어요. (응답 코드: $code, $NOW_KST)"
+              echo
+              echo "- Supabase가 잠깐 멈췄을 수도 있고, 점검 함수가 지워지거나 막혔을 수도 있어요."
+              echo "- 한 번뿐이면 괜찮아요. 몇 시간 계속되면 Supabase 대시보드를 확인하세요."
+            } > body.md
+            open_issue "보안 점검 실패" "⚠️ 보안 점검 실패 ($NOW_KST)" body.md 1
+            exit 1
+          fi
+
+          ev=$(jq '.events | length' r.json); dr=$(jq '.drift | length' r.json); sp=$(jq '.spikes | length' r.json)
+          echo "events=$ev drift=$dr spikes=$sp"
+          [ "$ev" = 0 ] && [ "$dr" = 0 ] && [ "$sp" = 0 ] && { echo "All clear."; exit 0; }
+
+          {
+            echo "$WHO 보안 점검에서 확인이 필요한 일이 생겼어요. ($NOW_KST 기준)"
+            echo
+            if [ "$dr" != 0 ]; then
+              echo "### 설정이 처음 저장한 상태와 달라졌어요"
+              jq -r '.drift[] | "- " + .' r.json
+              echo
+            fi
+            if [ "$ev" != 0 ]; then
+              echo "### 최근 ${SINCE_MIN}분 동안 일어난 변경"
+              jq -r '.events[] | [.at, .detail] | @tsv' r.json | while IFS=$'\t' read -r at detail; do
+                echo "- $(TZ=Asia/Seoul date -d "$at" '+%m-%d %H:%M') · $detail"
+              done
+              echo
+            fi
+            if [ "$sp" != 0 ]; then
+              echo "### 평소와 다른 사용량"
+              jq -r '.spikes[] | "- " + .' r.json
+              echo
+            fi
+            echo "---"
+            echo "**본인이 직접 바꾼 거라면** 이 이슈를 닫고 Claude에게 \"보안 기준값 갱신해줘\"라고 말하면 돼요."
+            echo "**모르는 변경이라면** 바로 Supabase 비밀번호를 바꾸고, 운영자 화면의 보안 알림을 확인하세요."
+          } > body.md
+
+          if [ "$ev" = 0 ] && [ "$sp" = 0 ]; then
+            open_issue "보안 알림" "🚨 보안 알림: 설정 변경 감지 ($NOW_KST)" body.md 1
+          else
+            open_issue "보안 알림" "🚨 보안 알림 ($NOW_KST)" body.md 0
+          fi
+          exit 1
