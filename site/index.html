@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-ec+NM5PSGfi/16pTks4JgAAK1hUP1viIkTix7+2Dn9s='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-S9cwtuGbt+vNswrS3fRSFBV2gc05vxX6r/odXKP2PFA='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -50,6 +50,8 @@ body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 
 .warn-text { color: var(--warn); }
 .secalert { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; font-size: 0.9rem; border: 1px solid currentColor; }
 .fold.sec-bad { border-color: var(--warn); }
+.guestbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 0.88rem; font-weight: 600; }
+.guestbar .btn { background: var(--bg); color: var(--ink); }
 .op-sys { gap: 6px; }
 .op-stat { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 9px; background: var(--surface-2); }
 .op-stat .fine { grid-column: 2 / 4; }
@@ -608,6 +610,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=75a32f903f" defer></script>
+<script src="app.js?v=3eb826a5e9" defer></script>
 </body>
 </html>

@@ -2045,7 +2045,14 @@ var Store = (function () {
      APP SHELL
      ================================================================ */
   var TABS = [["log", "일기", "일기"], ["trends", "검사 통계", "검사"], ["time", "예상 시간", "시간"], ["stats", "헌혈 통계", "통계"], ["prefs", "설정", "설정"]];
-  function isOpDevice() { return !!(S.local && S.local.op) && S.mode === "cloud" && S.isOperator !== false; }
+  function isOpDevice() { return !!(S.local && S.local.op) && S.mode === "cloud" && S.isOperator !== false && !S.guestView; }
+  /* operator preview of what everyone else sees: no 운영 tab, no alerts. Memory only, so a reload or lock ends it. */
+  function guestBar() {
+    return el("div", { class: "guestbar", role: "status" }, [
+      el("span", { text: "👀 일반 이용자 화면을 보는 중" }),
+      el("button", { class: "btn small", type: "button", text: "운영자 화면으로", onclick: function () { S.guestView = false; S.tab = "ops"; try { history.replaceState(null, "", "#ops"); } catch (e) {} buildShell(); } })
+    ]);
+  }
   function tabsList() { return isOpDevice() ? TABS.concat([["ops", "운영자", "운영"]]) : TABS; }
   function buildShell() {
     var app = clear($("app"));
@@ -2068,6 +2075,7 @@ var Store = (function () {
       ]),
       nav
     ]));
+    if (S.guestView) app.appendChild(guestBar());
     app.appendChild(el("div", { id: "sync", class: "notice", hidden: true }));
     app.appendChild(el("main", { id: "view" }));
     var h = (location.hash || "").replace("#", "");
@@ -3542,7 +3550,7 @@ var Store = (function () {
     return r && typeof r === "object" ? r : null;
   }
   async function securityBanner() {
-    if (!S.unlocked || !S.local) return;
+    if (!S.unlocked || !S.local || S.guestView) return;
     if (!S.local.op && S.mode === "cloud" && S.backend.rpc && S.isOperator !== false) {   // first time on this device: am I an operator?
       try { var st = await S.backend.rpc("operator_stats"); S.isOperator = !!(st && typeof st === "object"); } catch (e) { return; }
       if (!S.isOperator) return;
@@ -3610,7 +3618,12 @@ var Store = (function () {
   function renderOps() {
     var v = clear($("view"));
     if (!isOpDevice()) { go("log"); return; }
-    v.appendChild(el("p", { class: "fine", text: "운영자 계정에만 보이는 탭이에요. 숫자만 세고 기록 내용은 볼 수 없어요." }));
+    v.appendChild(el("div", { class: "row between" }, [
+      el("p", { class: "fine", text: "운영자 계정에만 보이는 탭이에요. 숫자만 세고 기록 내용은 볼 수 없어요." }),
+      el("button", { class: "btn small", type: "button", text: "👀 일반 이용자 화면 보기", onclick: function () {
+        S.guestView = true; S.tab = "log"; try { history.replaceState(null, "", "#log"); } catch (e) {} buildShell(); toast("일반 이용자에게 보이는 화면이에요. 위의 버튼으로 돌아올 수 있어요.", 3500);
+      } })
+    ]));
     operatorPanel(v);
   }
   function operatorPanel(v) {
@@ -3817,7 +3830,7 @@ var Store = (function () {
     ]);
 
     v.appendChild(el("div", { class: "stat-grid" }, [prof, look, bk, places, links, del]));
-    if (S.isOperator === true) lockWithdraw();
+    if (S.isOperator === true && !S.guestView) lockWithdraw();
   }
   /* operator accounts cannot withdraw (the server refuses too) */
   function lockWithdraw() {
