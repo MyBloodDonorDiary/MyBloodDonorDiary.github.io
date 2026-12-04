@@ -3545,6 +3545,7 @@ var Store = (function () {
   function fold(title, kids, open) {
     return el("details", { class: "panel fold", open: open ? true : null }, [el("summary", {}, [el("h2", { text: title })]), el("div", { class: "stack fold-b" }, kids)]);
   }
+  function flat(title, kids) { return el("section", { class: "panel stack" }, [el("h2", { text: title })].concat(kids)); }
   function help(summary, text) { return el("details", { class: "help" }, [el("summary", { text: summary }), el("p", { class: "small", text: text })]); }
   /* ---------- security alerts: operators only. The server keeps a log of changes to the operator list,
      access rules and server functions, plus unusual bursts; nothing here contains ids or e-mails. ---------- */
@@ -3575,7 +3576,9 @@ var Store = (function () {
       el("button", { class: "btn small", type: "button", text: "확인하기", onclick: function () { S.openSec = true; go("ops"); } })]);
     var sync = $("sync"); if (sync && sync.parentNode) sync.parentNode.insertBefore(bar, sync);
   }
-  function securityPanel(slot) {
+  function agoText(t) { var m = (Date.now() - Date.parse(t)) / 60000; return !isFinite(m) ? "" : m < 60 ? Math.max(1, Math.round(m)) + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; }
+  function statRow(ok, k, val, note) { return el("div", { class: "op-stat " + (ok ? "ok" : "bad") }, [el("span", { class: "op-dot", text: ok ? "●" : "▲" }), el("span", { class: "op-sk", text: k }), el("b", { text: val }), note ? el("span", { class: "fine", text: note }) : null]); }
+  function securityPanel(slot, lastCheck) {
     fetchSecurity().then(function (r) {
       if (!r) return;
       var n = secCount(r);
@@ -3593,8 +3596,10 @@ var Store = (function () {
           catch (e) { toast("처리하지 못했어요. 잠시 뒤 다시 해 주세요."); }
         } })
       ] : [el("p", { class: "small", text: "✅ 최근 이상 징후가 없어요." })];
-      kids.push(el("p", { class: "fine", text: "운영자 목록·접근 규칙·서버 함수가 바뀌거나 가입·저장이 갑자기 몰리면 여기와 GitHub 알림(매시간 점검)으로 알려 드려요. 마지막 확인: " + t(r.checked_at) }));
-      var f = fold(n ? secTest(r) + "🚨 보안 알림 " + n + "건" : "보안 상태", kids, n > 0 || S.openSec);
+      var lastOk = lastCheck && (Date.now() - Date.parse(lastCheck)) < 3 * 3600e3;
+      kids.push(statRow(lastOk, "자동 보안 점검", lastCheck ? agoText(lastCheck) : "아직 없음", lastOk ? "매시간 GitHub에서 서버를 점검하고 있어요." : "최근 3시간 동안 점검 기록이 없어요. GitHub가 예약 실행을 늦추거나 건너뛴 경우가 많고, 계속되면 GitHub → Actions → security-watch를 확인하세요."));
+      kids.push(el("p", { class: "fine", text: "운영자 목록·접근 규칙·서버 함수가 바뀌거나 가입·저장이 갑자기 몰리면 여기와 GitHub 알림으로 알려 드려요." }));
+      var f = flat(n ? secTest(r) + "🚨 보안 알림 " + n + "건" : "보안", kids);
       if (n) f.classList.add("sec-bad");
       slot.appendChild(f);
       if (S.openSec) { S.openSec = false; try { f.scrollIntoView({ block: "start" }); } catch (e) {} }
@@ -3649,7 +3654,7 @@ var Store = (function () {
         return;
       }
       S.isOperator = true; lockWithdraw();
-      var secSlot = el("div"); slot.appendChild(secSlot); securityPanel(secSlot);
+      var secSlot = el("div"); slot.appendChild(secSlot); securityPanel(secSlot, s.last_check);
       if (S.local && !S.local.op) { S.local.op = 1; Store.kvSet("local", S.local).catch(function () {}); }   // shorter PIN waits on this device
       function n(x) { return (+x || 0).toLocaleString("ko-KR"); }
       function mb(x) { return ((+x || 0) / 1048576).toFixed(1); }
@@ -3680,12 +3685,9 @@ var Store = (function () {
         row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
       ]);
       /* system status: is everything that runs by itself still running? */
-      function ago(t) { var m = (Date.now() - Date.parse(t)) / 60000; return !isFinite(m) ? "" : m < 60 ? Math.max(1, Math.round(m)) + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; }
-      function stat(ok, k, val, note) { return el("div", { class: "op-stat " + (ok ? "ok" : "bad") }, [el("span", { class: "op-dot", text: ok ? "●" : "▲" }), el("span", { class: "op-sk", text: k }), el("b", { text: val }), note ? el("span", { class: "fine", text: note }) : null]); }
-      var lastOk = s.last_check && (Date.now() - Date.parse(s.last_check)) < 3 * 3600e3;
+      var ago = agoText, stat = statRow;
       var stockRow = el("div");
       var sys = el("div", { class: "stack op-sys" }, [
-        stat(lastOk, "보안 점검", s.last_check ? ago(s.last_check) : "기록 없음", lastOk ? "매시간 자동 점검 중" : "점검이 멈췄을 수 있어요. GitHub Actions의 security-watch를 확인하세요."),
         stockRow,
         stat((+s.near_quota || 0) === 0, "저장 한도 가까운 계정", n(s.near_quota) + "명", "가장 많이 쓴 계정: 한도의 " + Math.round(+s.top_pct || 0) + "%"),
         stat(pct < 80, "DB 용량", mb(s.db_bytes) + "MB", "무료 한도 " + LIMIT + "MB의 " + Math.round(pct) + "%")
@@ -3694,8 +3696,8 @@ var Store = (function () {
         var fresh = d && d.date && (Date.parse(today()) - Date.parse(d.date)) / 864e5 <= 1;
         stockRow.replaceWith(stat(!!fresh, "혈액 보유량", d && d.date ? (+d.date.slice(5, 7)) + "." + (+d.date.slice(8)) + " 자료" : "없음", d && d.fetched ? "가져온 시각: " + ago(d.fetched) : "자동 수집이 멈췄을 수 있어요."));
       }).catch(function () { stockRow.replaceWith(stat(false, "혈액 보유량", "확인 못 함")); });
-      slot.appendChild(fold("시스템 상태", [sys], true));
-      slot.appendChild(fold("운영자 통계", [
+      slot.appendChild(flat("시스템 상태", [sys]));
+      slot.appendChild(flat("이용 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
           el("p", { class: "op-total num" }, [document.createTextNode(n(g + l)), el("small", { text: "명" })]),
           el("p", { class: "small muted", text: "Google " + n(g) + "명 · 로그인 없이 " + n(l) + "명" })]),
@@ -3709,7 +3711,7 @@ var Store = (function () {
           el("p", { class: "op-legend small" }, [el("i", { class: "op-g" }), " Google  ", el("i", { class: "op-l" }), " 로그인 없이"])]),
         bars,
         el("p", { class: "fine", text: "운영자 계정은 이용자 수에서 빼고 셉니다. '로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
-      ], true));
+      ]));
     }).catch(function () { slot.remove(); });
   }
   function renderSettings() {
