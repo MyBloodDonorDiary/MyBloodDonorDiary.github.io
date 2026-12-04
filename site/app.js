@@ -375,13 +375,14 @@ var Core = (function () {
      Amicus ~69 min at PLT 239, 3.1 L) and KRC's stated 60–90 min platelet / 30–40 min plasma.
      V  = Y×10⁵ / (PLT × CE)             blood to process (mL); Y = 3.4×10¹¹ target, CE ≈ real collection efficiency
      Q  = c × TBV(L), clamped            average draw rate, limited by citrate per litre of the donor's blood volume
-     t  = V / Q + 8 (prime · rinseback)  + 8 when plasma is collected at the same time (혈소판혈장)
+     t  = V / Q                          + 8 when plasma is collected at the same time (혈소판혈장)
+     Preparation (needle, priming, rinseback) is not counted: the estimate is the collection time only.
      Personal records (actual minutes with PLT and device) rescale the estimate when there are at least 2. */
   var DEVICES = {
     trima:  { label: "트리마(Trima Accel)", ce: 0.56, c: 10.2, qmin: 36, qmax: 66 },
     amicus: { label: "아미커스(Amicus)",    ce: 0.55, c: 9.6,  qmin: 34, qmax: 60 }
   };
-  var PLT_YIELD = 3.4, OVERHEAD = 8, PP_ADD = 8;
+  var PLT_YIELD = 3.4, OVERHEAD = 0, PP_ADD = 8, MIN_PLT = 30, MIN_PLASMA = 15;
   function tbvLitres(inp) {
     var t = nadlerTBV(inp.sex, inp.height, inp.weight);
     if (t) return t / 1000;
@@ -402,7 +403,7 @@ var Core = (function () {
       var vp = +inp.vp || 500;
       var rate = (1 - hct / 100) * 36;
       var t0 = OVERHEAD + vp / rate;
-      return { minutes: Math.round(Math.max(25, Math.min(70, t0))), plasma: vp, rate: Math.round(rate), hct: hct, raw: t0, overhead: OVERHEAD };
+      return { minutes: Math.round(Math.max(MIN_PLASMA, Math.min(70, t0))), plasma: vp, rate: Math.round(rate), hct: hct, raw: t0, overhead: OVERHEAD };
     }
     var d = DEVICES[device], pre = +inp.plt;
     if (!d || !isFinite(pre) || pre <= 0) return null;
@@ -412,7 +413,7 @@ var Core = (function () {
     var t = V / Q + OVERHEAD + add;
     var f = +inp.factor > 0 ? Math.max(0.7, Math.min(1.4, +inp.factor)) : 1;
     var tf = t * f;
-    return { minutes: Math.round(Math.max(40, Math.min(130, tf))), volume: Math.round(V), flow: Math.round(Q), yield: PLT_YIELD, ce: d.ce,
+    return { minutes: Math.round(Math.max(MIN_PLT, Math.min(130, tf))), volume: Math.round(V), flow: Math.round(Q), yield: PLT_YIELD, ce: d.ce,
              add: add, overhead: OVERHEAD, raw: tf, base: Math.round(t), factor: f, usedBody: !!tbvLitres(inp) };
   }
   function estimateMinutes(device, pre, opts) {
@@ -1415,6 +1416,9 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 5, date: "2026-12-04", items: [
+      "성분헌혈 예상 시간에서 준비·반납 시간을 뺐어요. 이제 실제로 채혈하는 시간만 보여 줘요."
+    ] },
     { id: 4, date: "2026-12-04", items: [
       "보안 감시를 시작했어요. 누군가 서버의 접근 규칙이나 운영자 목록을 몰래 바꾸려 하면 자동으로 찾아내서 운영자에게 알려요.",
       "알림에는 무엇이 바뀌었는지만 담겨요. 이메일이나 기록 내용 같은 개인정보는 들어가지 않아요."
@@ -2483,16 +2487,19 @@ var Store = (function () {
       if (don.dur) dur.value = don.dur;
       dur.addEventListener("input", function () { don.dur = dur.value === "" ? null : Math.round(+dur.value); touch(); });
       var durField = el("div", { class: "field" }, [el("label", { for: "dur", text: "실제 소요시간 (분)" }), dur]);
-      if (don.type === "platelet" || don.type === "multi") donBody.appendChild(el("div", { class: "grid2" }, [durField, el("div", { class: "est", id: "est" })]));
+      estEl = null;
+      if (don.type === "platelet" || don.type === "multi") { estEl = el("div", { class: "est", id: "est" }); donBody.appendChild(el("div", { class: "grid2" }, [durField, estEl])); }
       else donBody.appendChild(durField);
       if (don.cert) donBody.appendChild(el("p", { class: "fine", text: "증서번호 " + don.cert + " (증명서에서 불러옴)" }));
       drawEst();
     }
+    var estEl = null;   // the estimate box; drawn before it is attached to the page, so keep the element itself
     function drawEst() {
-      var e = $("est"); if (!e || !D.don) { if (D.don && future) D.don.est = null; return; }
+      var e = estEl; if (!e || !D.don) { if (D.don && future) D.don.est = null; return; }
       clear(e);
       var don = D.don;
       if (!(don.type === "platelet" || don.type === "multi")) { don.est = null; return; }
+      if (!S.consentHealth) { e.appendChild(el("span", { class: "fine", text: "설정에서 건강 정보 입력을 켜고 혈소판(PLT)을 넣으면 예상 소요시간이 나와요." })); don.est = null; return; }
       var plt = D.labs.plt;
       if (!plt) { e.appendChild(el("span", { class: "fine", text: "검사 결과에 혈소판(PLT)을 넣으면 예상 소요시간이 자동으로 채워집니다." })); don.est = null; return; }
       var body = myBody(D.vit && D.vit.weight);
@@ -2914,8 +2921,7 @@ var Store = (function () {
         out.appendChild(el("div", { class: "bigtime" }, [el("span", { class: "k", text: "혈장 500mL" }), el("span", { class: "v num", text: "약 " + r.minutes + "분" }), el("span", { class: "s", text: "혈장 성분채혈기 기준" + (hct.value ? "" : " · HCT 없음(42%로 계산)") })]));
         out.appendChild(el("div", { class: "formula", role: "img", "aria-label": "계산식" }, [
           fbox("모을 혈장", "500mL"), fop("÷"),
-          fbox("분당 모이는 혈장", r.rate + "mL", "(1 − HCT " + r.hct + "%) × 36mL"), fop("+"),
-          fbox("준비·회수", r.overhead + "분"), fop("="),
+          fbox("분당 모이는 혈장", r.rate + "mL", "(1 − HCT " + r.hct + "%) × 36mL"), fop("="),
           fbox("예상 시간", "약 " + r.minutes + "분", null, "res")
         ]));
       } else {
@@ -2935,12 +2941,13 @@ var Store = (function () {
           fbox("내 혈소판 × 수집효율", plt.value + " × " + Math.round(r2.ce * 100) + "%", "×10³/µL"), fop("="),
           fbox("처리할 혈액", r2.volume.toLocaleString() + "mL"), fop("÷"),
           fbox("채혈 속도", "분당 " + r2.flow + "mL", r2.usedBody ? (w.value ? "입력한 몸무게로 혈액량 계산" : "내 정보로 혈액량 계산") : "보통 체격 기준"), fop("="),
-          fbox("채혈 시간", core + "분"), fop("+"),
-          fbox("준비·회수", (r2.overhead + r2.add) + "분", proc === "pp" ? "혈장 300mL 동시 채혈 포함" : "바늘·세트 준비, 반납"),
+          fbox("채혈 시간", core + "분"),
+          r2.add ? fop("+") : null,
+          r2.add ? fbox("혈장 동시 채혈", r2.add + "분", "혈장 300mL") : null,
           pf.n >= 2 ? fop("×") : null,
           pf.n >= 2 ? fbox("내 기록 보정", "× " + pf.factor.toFixed(2), "실제 " + pf.n + "회 기준") : null,
           fop("="),
-          fbox("예상 시간", "약 " + r2.minutes + "분", r2.raw < 40 ? "최소 40분으로 표시" : null, "res")
+          fbox("예상 시간", "약 " + r2.minutes + "분", r2.raw < 30 ? "최소 30분으로 표시" : null, "res")
         ]));
         if (+plt.value < 150) out.appendChild(el("p", { class: "warn small", text: "혈소판 15만(150) 미만이면 혈소판 성분헌혈을 할 수 없습니다." }));
       }
@@ -2959,7 +2966,7 @@ var Store = (function () {
       ]),
       (proc === "plasma" ? lh : lp) ? el("p", { class: "fine", text: "최근 검사(" + (proc === "plasma" ? lh : lp).date + ") 값을 불러왔어요." }) : null,
       out,
-      help("얼마나 정확한가요?", "대한적십자사 안내(혈소판 60~90분, 혈장 30~40분)와 발표된 연구(트리마 1회분 약 58분, 아미커스 약 69분)에 맞춘 근사식입니다. 채혈 속도는 몸무게만이 아니라 키·성별로 계산한 혈액량에 따라 정해집니다. 실제 시간은 혈관 상태, 기기 설정, 목표량에 따라 ±20% 정도 달라질 수 있어요. 일기에 채혈 기기와 실제 걸린 시간, 혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 자동으로 보정합니다."),
+      help("얼마나 정확한가요?", "대한적십자사 안내(혈소판 60~90분, 혈장 30~40분)와 발표된 연구(트리마 1회분 약 58분, 아미커스 약 69분)에 맞춘 근사식입니다. 바늘 꽂기·준비·반납 시간은 빼고 실제로 채혈하는 시간만 계산해요. 채혈 속도는 몸무게만이 아니라 키·성별로 계산한 혈액량에 따라 정해집니다. 실제 시간은 혈관 상태, 기기 설정, 목표량에 따라 ±20% 정도 달라질 수 있어요. 일기에 채혈 기기와 실제 걸린 시간, 혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 자동으로 보정합니다."),
     ]));
     calc();
   }
