@@ -377,14 +377,14 @@ var Core = (function () {
      Q  = c × TBV(L), clamped            average draw rate, limited by citrate per litre of the donor's blood volume
      The result is the run time shown on the machine's screen (what donors write down); needle and set-up time
      are not counted. c is set so V/Q alone reproduces the published run times above at an average 4.8 L blood volume.
-     t  = V / Q                          + 8 when plasma is collected at the same time (혈소판혈장)
+     t  = V / Q                          plasma for 혈소판혈장 is collected during the same run (no extra time)
      Preparation (needle, priming, rinseback) is not counted: the estimate is the collection time only.
      Personal records (actual minutes with PLT and device) rescale the estimate when there are at least 2. */
   var DEVICES = {
     trima:  { label: "트리마(Trima Accel)", ce: 0.56, c: 8.6, qmin: 30, qmax: 56 },
     amicus: { label: "아미커스(Amicus)",    ce: 0.55, c: 7.8, qmin: 28, qmax: 49 }
   };
-  var PLT_YIELD = 3.4, OVERHEAD = 0, PP_ADD = 8, MIN_PLT = 30, MIN_PLASMA = 15;
+  var PLT_YIELD = 3.4, OVERHEAD = 0, PP_ADD = 0, MIN_PLT = 30, MIN_PLASMA = 15;
   function tbvLitres(inp) {
     var t = nadlerTBV(inp.sex, inp.height, inp.weight);
     if (t) return t / 1000;
@@ -426,12 +426,13 @@ var Core = (function () {
   /* Personal correction: actual run time (machine screen) ÷ the model's own estimate, for each past
      platelet record with that device, PLT and a time. The median of those ratios rescales new estimates.
      Each record is estimated with that day's weight when it was written down. */
-  function personalFactor(days, device, body) {
+  function personalFactor(days, device, body, proc) {
     var items = [];
     Object.keys(days).sort().forEach(function (k) {
       var x = days[k], d = x && x.don;
       if (!d || d.device !== device || !(d.dur > 0) || !(x.labs && x.labs.plt > 0)) return;
       if (d.type !== "platelet" && d.type !== "multi") return;
+      if (proc && (proc === "pp") !== (d.type === "multi")) return;   // 혈소판 and 혈소판혈장 are corrected separately
       var w = x.vit && +x.vit.weight > 0 ? +x.vit.weight : body.weight;
       var e = estimate(d.type === "multi" ? "pp" : "p1", device, { plt: x.labs.plt, weight: w, height: body.height, sex: body.sex });
       if (e && e.base > 0) items.push({ date: k, type: d.type, plt: +x.labs.plt, actual: +d.dur, est: e.base, ratio: d.dur / e.base });
@@ -1426,7 +1427,8 @@ var Store = (function () {
     { id: 6, date: "2026-12-04", items: [
       "예상 채혈시간은 '예상 시간' 탭에서만 보여요. 일기 화면은 더 간단해졌어요.",
       "내 기록 보정을 자세히 볼 수 있어요. 어떤 기록이 예상보다 짧거나 길었는지 표로 보여 줘요.",
-      "'내 실제 채혈시간 평균'을 혈소판과 혈소판혈장으로 나눠서 보여 줘요."
+      "'내 실제 채혈시간 평균'을 혈소판과 혈소판혈장으로 나눠서 보여 줘요.",
+      "혈소판혈장은 혈장을 같은 채혈 중에 함께 모으므로 시간을 따로 더하지 않게 고쳤어요. 내 기록 보정도 기기(트리마·아미커스)와 종류(혈소판·혈소판혈장)마다 따로 해요."
     ] },
     { id: 5, date: "2026-12-04", items: [
       "성분헌혈 예상 시간을 채혈 기기 화면에 나오는 채혈시간 기준으로 다시 계산했어요. 바늘 꽂기·준비 시간은 빠져요.", "일기의 '실제 채혈시간'에는 기기 화면에 나온 시간을 적어 주세요. 두 번 이상 적으면 내 기록에 맞춰 예상 시간이 자동으로 보정돼요."
@@ -2513,7 +2515,7 @@ var Store = (function () {
       var plt = D.labs.plt;
       if (!plt) { e.appendChild(el("span", { class: "fine", text: "검사 결과에 혈소판(PLT)을 넣으면 예상 채혈시간이 자동으로 채워집니다." })); don.est = null; return; }
       var body = myBody(D.vit && D.vit.weight);
-      function o(dv) { return Object.assign({ plasma: don.type === "multi", factor: C.personalFactor(S.days, dv, body).factor }, body); }
+      function o(dv) { return Object.assign({ plasma: don.type === "multi", factor: C.personalFactor(S.days, dv, body, don.type === "multi" ? "pp" : "p1").factor }, body); }
       var tr = C.estimateMinutes("trima", plt, o("trima")), am = C.estimateMinutes("amicus", plt, o("amicus"));
       var pick = don.device === "trima" ? tr : don.device === "amicus" ? am : null;
       don.est = pick ? pick.minutes : null;
@@ -2899,7 +2901,7 @@ var Store = (function () {
   function timeTable(plt) {
     return el("div", { class: "stack" }, [
       el("h3", { text: "성분헌혈 예상 시간" }),
-      el("p", { class: "small", text: plt ? "혈소판 " + plt + " 기준: 트리마 약 " + C.estimate("p1", "trima", Object.assign({ plt: plt, factor: C.personalFactor(S.days, "trima", myBody()).factor }, myBody())).minutes + "분 · 아미커스 약 " + C.estimate("p1", "amicus", Object.assign({ plt: plt, factor: C.personalFactor(S.days, "amicus", myBody()).factor }, myBody())).minutes + "분" : "혈소판 수치를 넣으면 예상 시간을 계산합니다." }),
+      el("p", { class: "small", text: plt ? "혈소판 " + plt + " 기준: 트리마 약 " + C.estimate("p1", "trima", Object.assign({ plt: plt, factor: C.personalFactor(S.days, "trima", myBody(), "p1").factor }, myBody())).minutes + "분 · 아미커스 약 " + C.estimate("p1", "amicus", Object.assign({ plt: plt, factor: C.personalFactor(S.days, "amicus", myBody(), "p1").factor }, myBody())).minutes + "분" : "혈소판 수치를 넣으면 예상 시간을 계산합니다." }),
       el("button", { class: "btn", type: "button", text: "예상 시간 탭에서 자세히 보기", onclick: function () { closeModal(); go("time"); } })
     ]);
   }
@@ -2912,6 +2914,13 @@ var Store = (function () {
     var v = clear($("view"));
     var lp = latestLab("plt"), lh = latestLab("hct");
     var st = S.settings;
+    if (!S.timeProc || !S.timeDev) {   // start from what I usually do: the latest apheresis record
+      var lastA = Object.keys(S.days).filter(function (k) { return k <= today(); }).sort().reverse().map(function (k) { return S.days[k].don; }).filter(function (d) { return d && (d.type === "platelet" || d.type === "multi" || d.type === "plasma"); })[0];
+      if (lastA) {
+        if (!S.timeProc) S.timeProc = lastA.type === "multi" ? "pp" : lastA.type === "plasma" ? "plasma" : "p1";
+        if (!S.timeDev && (lastA.device === "trima" || lastA.device === "amicus")) S.timeDev = lastA.device;
+      }
+    }
     var dev = S.timeDev || "trima";
     var procSeg = el("div", { class: "seg", role: "radiogroup", "aria-label": "헌혈 종류" });
     var proc = S.timeProc || "p1";
@@ -2936,12 +2945,12 @@ var Store = (function () {
         ]));
       } else {
         if (!plt.value) { out.appendChild(el("p", { class: "muted", text: "혈소판(PLT) 수치를 넣어 주세요." })); return; }
-        var body = myBody(weight), pfT = C.personalFactor(S.days, "trima", body), pfA = C.personalFactor(S.days, "amicus", body);
+        var body = myBody(weight), pfT = C.personalFactor(S.days, "trima", body, proc), pfA = C.personalFactor(S.days, "amicus", body, proc);
         var a = C.estimate(proc, "trima", Object.assign({ plt: plt.value, factor: pfT.factor }, body)), b = C.estimate(proc, "amicus", Object.assign({ plt: plt.value, factor: pfA.factor }, body));
         var pf = dev === "trima" ? pfT : pfA;
         out.appendChild(el("div", { class: "grid2" }, [
-          el("button", { type: "button", class: "bigtime pick" + (dev === "trima" ? " on" : ""), "aria-pressed": dev === "trima" ? "true" : "false", onclick: function () { S.timeDev = "trima"; renderTime(); } }, [el("span", { class: "k", text: "트리마" }), el("span", { class: "v num", text: "약 " + a.minutes + "분" })]),
-          el("button", { type: "button", class: "bigtime pick" + (dev === "amicus" ? " on" : ""), "aria-pressed": dev === "amicus" ? "true" : "false", onclick: function () { S.timeDev = "amicus"; renderTime(); } }, [el("span", { class: "k", text: "아미커스" }), el("span", { class: "v num", text: "약 " + b.minutes + "분" })])
+          el("button", { type: "button", class: "bigtime pick" + (dev === "trima" ? " on" : ""), "aria-pressed": dev === "trima" ? "true" : "false", onclick: function () { S.timeDev = "trima"; renderTime(); } }, [el("span", { class: "k", text: "트리마" }), el("span", { class: "v num", text: "약 " + a.minutes + "분" }), el("span", { class: "s", text: pfT.n >= 2 ? "내 기록 " + pfT.n + "회로 보정" : "보정 없음 (기록 " + pfT.n + "회)" })]),
+          el("button", { type: "button", class: "bigtime pick" + (dev === "amicus" ? " on" : ""), "aria-pressed": dev === "amicus" ? "true" : "false", onclick: function () { S.timeDev = "amicus"; renderTime(); } }, [el("span", { class: "k", text: "아미커스" }), el("span", { class: "v num", text: "약 " + b.minutes + "분" }), el("span", { class: "s", text: pfA.n >= 2 ? "내 기록 " + pfA.n + "회로 보정" : "보정 없음 (기록 " + pfA.n + "회)" })])
         ]));
         var r2 = dev === "trima" ? a : b, name = dev === "trima" ? "트리마" : "아미커스";
         out.appendChild(el("p", { class: "small strong", text: name + " 계산 과정" }));
@@ -2959,11 +2968,11 @@ var Store = (function () {
         if (pf.n >= 2) {
           out.appendChild(el("div", { class: "formula", role: "img", "aria-label": "내 기록 보정" }, [
             fbox("기본 예상", "약 " + r2.base + "분"), fop("×"),
-            fbox("내 기록 보정", "× " + pf.factor.toFixed(2), "실제 " + pf.n + "회의 중간값" + (pf.clamped ? " (0.7~1.4로 제한)" : "")), fop("="),
+            fbox("내 기록 보정", "× " + pf.factor.toFixed(2), name + " " + (proc === "pp" ? "혈소판혈장" : "혈소판") + " " + pf.n + "회의 중간값" + (pf.clamped ? " (0.7~1.4로 제한)" : "")), fop("="),
             fbox("예상 시간", "약 " + r2.minutes + "분", r2.raw < 30 ? "최소 30분으로 표시" : null, "res")
           ]));
         }
-        out.appendChild(correctionInfo(pf, name));
+        out.appendChild(correctionInfo(pf, name + " " + (proc === "pp" ? "혈소판혈장" : "혈소판")));
         if (+plt.value < 150) out.appendChild(el("p", { class: "warn small", text: "혈소판 15만(150) 미만이면 혈소판 성분헌혈을 할 수 없습니다." }));
       }
       var own = deviceAverages();
@@ -2990,13 +2999,13 @@ var Store = (function () {
     if (!pf.n) return el("p", { class: "fine", text: "일기에 " + name + " 기기·실제 채혈시간·혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 보정돼요." });
     if (pf.n < 2) return el("p", { class: "fine", text: name + " 기록이 1번 있어요. 1번 더 적으면 내 기록에 맞춰 보정돼요." });
     var pct = Math.round((pf.factor - 1) * 100);
-    var t = el("table", { class: "tbl small" }, [el("thead", {}, [el("tr", {}, ["날짜", "혈소판", "기본 예상", "실제", "비율"].map(function (h) { return el("th", { text: h }); }))]),
+    var t = el("table", { class: "tbl small" }, [el("thead", {}, [el("tr", {}, ["날짜", "혈소판", "그날 예상", "실제", "비율"].map(function (h) { return el("th", { text: h }); }))]),
       el("tbody", {}, pf.items.slice().reverse().map(function (i) {
         return el("tr", {}, [i.date.slice(2).replace(/-/g, "."), String(i.plt) + (i.type === "multi" ? " (혈장)" : ""), i.est + "분", i.actual + "분", "× " + i.ratio.toFixed(2)].map(function (c) { return el("td", { class: "num", text: c }); }));
       }))]);
     return el("details", { class: "help" }, [
       el("summary", { text: "내 기록 보정: " + (pct === 0 ? "예상과 거의 같아요" : "실제가 예상보다 " + Math.abs(pct) + "% " + (pct < 0 ? "짧았어요" : "길었어요")) }),
-      el("p", { class: "small", text: "실제 채혈시간 ÷ 기본 예상을 기록마다 구해서, 그 가운데 값(중간값)을 곱해요. 튀는 기록 하나에 크게 흔들리지 않게 하려는 거예요." + (pf.clamped ? " 중간값이 " + pf.median.toFixed(2) + "로 너무 커서 0.7~1.4 사이로 제한했어요. 기기나 혈소판 수치가 맞게 적혔는지 확인해 보세요." : "") }),
+      el("p", { class: "small", text: "그날 혈소판 수치로 계산한 예상과 실제 채혈시간을 기록마다 비교해서(실제 ÷ 그날 예상), 그 가운데 값(중간값)을 곱해요. 튀는 기록 하나에 크게 흔들리지 않게 하려는 거예요." + (pf.clamped ? " 중간값이 " + pf.median.toFixed(2) + "로 너무 커서 0.7~1.4 사이로 제한했어요. 기기나 혈소판 수치가 맞게 적혔는지 확인해 보세요." : "") }),
       el("div", { class: "tbl-wrap" }, [t])
     ]);
   }
