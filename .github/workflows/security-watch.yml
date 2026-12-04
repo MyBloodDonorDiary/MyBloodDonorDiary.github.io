@@ -76,8 +76,8 @@ jobs:
           gh api "repos/$REPO/issues?state=all&per_page=50" --jq '.[].body // ""' > seen.txt || true
           : > new.tsv
           while IFS= read -r line; do
-            # spikes are re-reported at most once a day
-            k=$(printf '%s%s' "$line" "$( [ "${line%%$'\t'*}" = spike ] && TZ=Asia/Seoul date +%F )" | sha256sum | cut -c1-12)
+            # events carry their own time; a setting change or a burst that is still there is re-reported once a day
+            k=$(printf '%s%s' "$line" "$( [ "${line%%$'\t'*}" != event ] && TZ=Asia/Seoul date +%F )" | sha256sum | cut -c1-12)
             grep -q "w:$k" seen.txt || printf '%s\t%s\n' "$k" "$line" >> new.tsv
           done < found.tsv
           [ -s new.tsv ] || { echo "Nothing new since the last alert."; exit 0; }
