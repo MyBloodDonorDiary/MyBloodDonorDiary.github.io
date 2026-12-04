@@ -4369,7 +4369,7 @@ var Store = (function () {
     if (!Store.sandbox || document.getElementById("sandboxbar")) return;
     document.title = "[테스트] " + document.title;
     var bar = el("div", { id: "sandboxbar", class: "guestbar sandboxbar", role: "status" }, [
-      el("span", { text: "🧪 테스트 페이지 · 여기 기록은 실제 일기에 반영되지 않아요 · PIN " + SANDBOX_PIN + " (자동 입력)" }),
+      el("span", { text: "🧪 테스트 페이지 · 실제 일기에 반영되지 않아요 · PIN " + SANDBOX_PIN + " 자동 입력이라 진짜 개인정보는 넣지 마세요" }),
       el("span", { class: "row" }, [
         el("button", { class: "btn small", type: "button", text: "처음부터 다시", onclick: function (e) {
           armed(e.currentTarget, "한 번 더 누르면 테스트 기록을 모두 지워요", async function () {
