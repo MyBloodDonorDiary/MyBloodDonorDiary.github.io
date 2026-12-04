@@ -3558,24 +3558,16 @@ var Store = (function () {
       var hist = Array.isArray(s.data) ? s.data : [];
       function sgn(x, unit) { x = +x || 0; return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toLocaleString("ko-KR") + unit; }
       function ymd(t) { var d = new Date(t); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
-      var byDay = {}; hist.forEach(function (h) { byDay[h.d] = h; });
-      var nowE = +s.entries || 0, nowP = +s.photos || 0;
+            var nowE = +s.entries || 0, nowP = +s.photos || 0;
       function since(days) {   // counts now minus the count `days` ago (closest earlier snapshot)
         var want = ymd(Date.now() - days * 864e5), pick = null;
         hist.forEach(function (h) { if (h.d <= want) pick = h; });
         return pick ? "기록 " + sgn(nowE - (+pick.e || 0), "건") + " · 사진 " + sgn(nowP - (+pick.p || 0), "장") : "기록이 쌓이는 중";
       }
-      var dd = [];
-      for (var k = 29; k >= 0; k--) {
-        var day = ymd(Date.now() - k * 864e5), prev = byDay[ymd(Date.now() - (k + 1) * 864e5)], cur = k === 0 ? { e: nowE, p: nowP } : byDay[day];
-        dd.push({ label: (+day.slice(5, 7)) + "." + (+day.slice(8)), e: cur && prev ? (+cur.e || 0) - (+prev.e || 0) : 0, p: cur && prev ? (+cur.p || 0) - (+prev.p || 0) : 0 });
-      }
       var dataBox = el("div", { class: "stack op-data" }, [
-        el("div", { class: "row between" }, [el("p", { class: "small strong", text: "기록·사진 수 변화" }),
-          el("p", { class: "op-legend small" }, [el("i", { class: "op-e" }), " 기록  ", el("i", { class: "op-p" }), " 사진"])]),
+        el("p", { class: "small strong", text: "기록·사진 수 증감" }),
         row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
-        barChart(dd, [{ key: "e", cls: "op-e", name: "기록", unit: "건" }, { key: "p", cls: "op-p", name: "사진", unit: "장" }], "최근 30일 하루마다 늘어난 기록과 사진 수"),
-        el("p", { class: "fine", text: "막대 위 숫자는 그날 새로 늘어난 기록+사진 수예요. 화면이 좁으면 가장 많은 날과 오늘만 숫자를 보여 줘요. 막대를 누르면 그날 숫자가 나와요. 서버가 하루에 한 번 개수를 남겨요." + (function () {
+        el("p", { class: "fine", text: "서버가 하루에 한 번 개수를 남겨요." + (function () {
           var real = hist.filter(function (h) { return !h.x; })[0];
           if (!hist.some(function (h) { return h.x; })) return "";
           return " " + (real ? (+String(real.d).slice(5, 7)) + "." + (+String(real.d).slice(8, 10)) + " 이전" : "지난") + " 값은 서버에 남은 마지막 수정 시각으로 거꾸로 계산한 추정치예요. 나중에 고친 기록은 고친 날에 늘어난 것으로 잡혀요.";
