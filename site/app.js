@@ -1609,8 +1609,18 @@ var Store = (function () {
       } })]);
       return;
     }
-    openModal("건강 정보 동의 철회", [
-      el("p", { class: "small", text: "철회하면 모든 날짜의 검사 결과·몸 상태·헌혈 후 컨디션 기록을 지우고, 입력란을 숨깁니다. 지운 기록은 되돌릴 수 없습니다." }), err,
+    var nHealth = Object.keys(S.days).filter(function (k) { var r = S.days[k]; return r && (Object.keys(r.labs || {}).length || Object.keys(r.vit || {}).length || Object.keys(r.after || {}).length); }).length;
+    openModal("건강 정보 동의를 철회할까요?", [
+      el("p", { class: "small strong", text: "철회하면 이렇게 돼요" }),
+      el("ul", { class: "small notice-list" }, [
+        nHealth ? "지금까지 적은 " + nHealth + "일치 검사 결과·몸 상태·헌혈 후 컨디션이 모두 지워져요. 지운 기록은 되돌릴 수 없어요." : "앞으로 검사 결과·몸 상태·헌혈 후 컨디션을 적을 수 없어요.",
+        "검사 탭에서 혈소판·헤모글로빈 같은 수치가 어떻게 변했는지 볼 수 없어요.",
+        "예상 채혈시간을 내 검사 수치로 계산할 수 없고, 내 기록 보정도 사라져요.",
+        "헌혈 날짜·종류·장소, 일기, 사진은 그대로 남아요."
+      ].map(function (t) { return el("li", { text: t }); })),
+      el("p", { class: "fine", text: "건강 정보도 다른 기록처럼 이 기기에서 암호화돼서, 운영자를 포함해 누구도 내용을 볼 수 없어요. 지우기 전에 설정 → 백업과 내보내기에서 파일로 받아 둘 수도 있어요." }),
+      err,
+      el("button", { class: "btn primary", type: "button", text: "계속 동의하고 기록 지키기", onclick: function () { closeModal(); } }),
       el("button", { class: "btn danger", type: "button", text: "철회하고 건강 정보 지우기", onclick: async function (e) {
         var b = e.currentTarget; busy(b, true, "지우는 중…");
         try {
