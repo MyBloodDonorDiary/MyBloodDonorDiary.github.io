@@ -3575,7 +3575,11 @@ var Store = (function () {
           el("p", { class: "op-legend small" }, [el("i", { class: "op-e" }), " 기록  ", el("i", { class: "op-p" }), " 사진"])]),
         row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
         barChart(dd, [{ key: "e", cls: "op-e", name: "기록", unit: "건" }, { key: "p", cls: "op-p", name: "사진", unit: "장" }], "최근 30일 하루마다 늘어난 기록과 사진 수"),
-        el("p", { class: "fine", text: "막대 위 숫자는 그날 새로 늘어난 기록+사진 수예요. 화면이 좁으면 가장 많은 날과 오늘만 숫자를 보여 줘요. 막대를 누르면 그날 숫자가 나와요. 서버가 하루에 한 번 개수를 남기고, " + (hist.length ? (+String(hist[0].d).slice(5, 7)) + "." + (+String(hist[0].d).slice(8, 10)) + "부터 쌓이고 있어요." : "오늘부터 쌓기 시작해요.") })
+        el("p", { class: "fine", text: "막대 위 숫자는 그날 새로 늘어난 기록+사진 수예요. 화면이 좁으면 가장 많은 날과 오늘만 숫자를 보여 줘요. 막대를 누르면 그날 숫자가 나와요. 서버가 하루에 한 번 개수를 남겨요." + (function () {
+          var real = hist.filter(function (h) { return !h.x; })[0];
+          if (!hist.some(function (h) { return h.x; })) return "";
+          return " " + (real ? (+String(real.d).slice(5, 7)) + "." + (+String(real.d).slice(8, 10)) + " 이전" : "지난") + " 값은 서버에 남은 마지막 수정 시각으로 거꾸로 계산한 추정치예요. 나중에 고친 기록은 고친 날에 늘어난 것으로 잡혀요.";
+        })() })
       ]);
       slot.appendChild(fold("운영자 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),

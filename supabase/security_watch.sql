@@ -181,3 +181,6 @@ begin
 end $$;
 -- operator_stats() gained:  'data', (select jsonb_agg({d, db, b, e, p} order by day) from watch.data_daily where day > today - 31)
 -- [test] drills: set local watch.test = 'on' inside a transaction; watch.tag() prefixes logged events with "[test] ".
+-- 2026-12-04: past 30 days back-filled as estimates (est = true) from docs.updated_at / auth.users.created_at;
+-- operator_stats 'data' items carry 'x' = est.
+alter table watch.data_daily add column if not exists est boolean not null default false;
