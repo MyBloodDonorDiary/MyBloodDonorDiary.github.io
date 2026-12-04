@@ -405,7 +405,8 @@ var Core = (function () {
       var vp = +inp.vp || 500;
       var rate = (1 - hct / 100) * 36;
       var t0 = OVERHEAD + vp / rate;
-      return { minutes: Math.round(Math.max(MIN_PLASMA, Math.min(70, t0))), plasma: vp, rate: Math.round(rate), hct: hct, raw: t0, overhead: OVERHEAD };
+      var pf = +inp.factor > 0 ? Math.max(0.7, Math.min(1.4, +inp.factor)) : 1;
+      return { minutes: Math.round(Math.max(MIN_PLASMA, Math.min(70, t0 * pf))), plasma: vp, rate: Math.round(rate), hct: hct, raw: t0 * pf, base: Math.round(t0), factor: pf, overhead: OVERHEAD };
     }
     var d = DEVICES[device], pre = +inp.plt;
     if (!d || !isFinite(pre) || pre <= 0) return null;
@@ -430,6 +431,12 @@ var Core = (function () {
     var items = [];
     Object.keys(days).sort().forEach(function (k) {
       var x = days[k], d = x && x.don;
+      if (proc === "plasma") {
+        if (!d || d.type !== "plasma" || !(d.dur > 0) || !(x.labs && x.labs.hct > 0)) return;
+        var ep = estimate("plasma", null, { hct: x.labs.hct });
+        items.push({ date: k, type: "plasma", hct: +x.labs.hct, actual: +d.dur, est: ep.base, ratio: d.dur / ep.base });
+        return;
+      }
       if (!d || d.device !== device || !(d.dur > 0) || !(x.labs && x.labs.plt > 0)) return;
       if (d.type !== "platelet" && d.type !== "multi") return;
       if (proc && (proc === "pp") !== (d.type === "multi")) return;   // 혈소판 and 혈소판혈장 are corrected separately
@@ -1428,7 +1435,8 @@ var Store = (function () {
       "예상 채혈시간은 '예상 시간' 탭에서만 보여요. 일기 화면은 더 간단해졌어요.",
       "내 기록 보정을 자세히 볼 수 있어요. 어떤 기록이 예상보다 짧거나 길었는지 표로 보여 줘요.",
       "'내 실제 채혈시간 평균'을 혈소판과 혈소판혈장으로 나눠서 보여 줘요.",
-      "혈소판혈장은 혈장을 같은 채혈 중에 함께 모으므로 시간을 따로 더하지 않게 고쳤어요. 내 기록 보정도 기기(트리마·아미커스)와 종류(혈소판·혈소판혈장)마다 따로 해요."
+      "혈소판혈장은 혈장을 같은 채혈 중에 함께 모으므로 시간을 따로 더하지 않게 고쳤어요. 내 기록 보정도 기기(트리마·아미커스)와 종류(혈소판·혈소판혈장)마다 따로 해요.",
+      "혈장도 실제 채혈시간과 적혈구용적률(HCT)을 2번 이상 적으면 내 기록에 맞춰 보정돼요."
     ] },
     { id: 5, date: "2026-12-04", items: [
       "성분헌혈 예상 시간을 채혈 기기 화면에 나오는 채혈시간 기준으로 다시 계산했어요. 바늘 꽂기·준비 시간은 빠져요.", "일기의 '실제 채혈시간'에는 기기 화면에 나온 시간을 적어 주세요. 두 번 이상 적으면 내 기록에 맞춰 예상 시간이 자동으로 보정돼요."
@@ -2936,13 +2944,20 @@ var Store = (function () {
       clear(out);
       var weight = w.value ? +w.value : (st.weight || "");
       if (proc === "plasma") {
-        var r = C.estimate("plasma", null, { hct: hct.value });
-        out.appendChild(el("div", { class: "bigtime" }, [el("span", { class: "k", text: "혈장 500mL" }), el("span", { class: "v num", text: "약 " + r.minutes + "분" }), el("span", { class: "s", text: "혈장 성분채혈기 기준" + (hct.value ? "" : " · HCT 없음(42%로 계산)") })]));
+        var pfP = C.personalFactor(S.days, null, {}, "plasma");
+        var r = C.estimate("plasma", null, { hct: hct.value, factor: pfP.factor });
+        out.appendChild(el("div", { class: "bigtime" }, [el("span", { class: "k", text: "혈장 500mL" }), el("span", { class: "v num", text: "약 " + r.minutes + "분" }), el("span", { class: "s", text: "혈장 성분채혈기 기준" + (pfP.n >= 2 ? " · 내 기록 " + pfP.n + "회로 보정" : " · 보정 없음 (기록 " + pfP.n + "회)") + (hct.value ? "" : " · HCT 없음(42%로 계산)") })]));
         out.appendChild(el("div", { class: "formula", role: "img", "aria-label": "계산식" }, [
           fbox("모을 혈장", "500mL"), fop("÷"),
           fbox("분당 모이는 혈장", r.rate + "mL", "(1 − HCT " + r.hct + "%) × 36mL"), fop("="),
+          fbox(pfP.n >= 2 ? "기본 예상" : "예상 시간", "약 " + (pfP.n >= 2 ? r.base : r.minutes) + "분", null, pfP.n >= 2 ? null : "res")
+        ]));
+        if (pfP.n >= 2) out.appendChild(el("div", { class: "formula", role: "img", "aria-label": "내 기록 보정" }, [
+          fbox("기본 예상", "약 " + r.base + "분"), fop("×"),
+          fbox("내 기록 보정", "× " + pfP.factor.toFixed(2), "혈장 " + pfP.n + "회의 중간값" + (pfP.clamped ? " (0.7~1.4로 제한)" : "")), fop("="),
           fbox("예상 시간", "약 " + r.minutes + "분", null, "res")
         ]));
+        out.appendChild(correctionInfo(pfP, "혈장"));
       } else {
         if (!plt.value) { out.appendChild(el("p", { class: "muted", text: "혈소판(PLT) 수치를 넣어 주세요." })); return; }
         var body = myBody(weight), pfT = C.personalFactor(S.days, "trima", body, proc), pfA = C.personalFactor(S.days, "amicus", body, proc);
@@ -2981,7 +2996,7 @@ var Store = (function () {
     [plt, hct, w].forEach(function (x) { x.addEventListener("input", calc); });
     v.appendChild(el("div", { class: "panel stack" }, [
       el("h2", { text: "성분헌혈 예상 시간" }),
-      el("p", { class: "small muted", text: "헌혈 전 검사 결과(혈소판 수치)만 있으면, 기기에 연결하기 전에 채혈시간을 미리 알 수 있어요. 일기에 검사 결과를 넣으면 여기로 자동으로 불러와요." }),
+      el("p", { class: "small muted", text: "헌혈 전 검사 결과(혈소판 수치, 혈장은 HCT)만 있으면, 기기에 연결하기 전에 채혈시간을 미리 알 수 있어요. 일기에 검사 결과를 넣으면 여기로 자동으로 불러와요." }),
       procSeg,
       el("div", { class: "grid2" }, [
         proc === "plasma"
@@ -2996,16 +3011,17 @@ var Store = (function () {
     calc();
   }
   function correctionInfo(pf, name) {
-    if (!pf.n) return el("p", { class: "fine", text: "일기에 " + name + " 기기·실제 채혈시간·혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 보정돼요." });
+    var plasma = name === "혈장";
+    if (!pf.n) return el("p", { class: "fine", text: plasma ? "일기에 혈장 헌혈의 실제 채혈시간과 적혈구용적률(HCT)을 2번 이상 적으면 내 기록에 맞춰 보정돼요." : "일기에 " + name + " 헌혈의 채혈 기기·실제 채혈시간·혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 보정돼요." });
     if (pf.n < 2) return el("p", { class: "fine", text: name + " 기록이 1번 있어요. 1번 더 적으면 내 기록에 맞춰 보정돼요." });
     var pct = Math.round((pf.factor - 1) * 100);
-    var t = el("table", { class: "tbl small" }, [el("thead", {}, [el("tr", {}, ["날짜", "혈소판", "그날 예상", "실제", "비율"].map(function (h) { return el("th", { text: h }); }))]),
+    var t = el("table", { class: "tbl small" }, [el("thead", {}, [el("tr", {}, ["날짜", plasma ? "HCT" : "혈소판", "그날 예상", "실제", "비율"].map(function (h) { return el("th", { text: h }); }))]),
       el("tbody", {}, pf.items.slice().reverse().map(function (i) {
-        return el("tr", {}, [i.date.slice(2).replace(/-/g, "."), String(i.plt) + (i.type === "multi" ? " (혈장)" : ""), i.est + "분", i.actual + "분", "× " + i.ratio.toFixed(2)].map(function (c) { return el("td", { class: "num", text: c }); }));
+        return el("tr", {}, [i.date.slice(2).replace(/-/g, "."), plasma ? i.hct + "%" : String(i.plt), i.est + "분", i.actual + "분", "× " + i.ratio.toFixed(2)].map(function (c) { return el("td", { class: "num", text: c }); }));
       }))]);
     return el("details", { class: "help" }, [
       el("summary", { text: "내 기록 보정: " + (pct === 0 ? "예상과 거의 같아요" : "실제가 예상보다 " + Math.abs(pct) + "% " + (pct < 0 ? "짧았어요" : "길었어요")) }),
-      el("p", { class: "small", text: "그날 혈소판 수치로 계산한 예상과 실제 채혈시간을 기록마다 비교해서(실제 ÷ 그날 예상), 그 가운데 값(중간값)을 곱해요. 튀는 기록 하나에 크게 흔들리지 않게 하려는 거예요." + (pf.clamped ? " 중간값이 " + pf.median.toFixed(2) + "로 너무 커서 0.7~1.4 사이로 제한했어요. 기기나 혈소판 수치가 맞게 적혔는지 확인해 보세요." : "") }),
+      el("p", { class: "small", text: "그날 " + (plasma ? "HCT" : "혈소판 수치") + "로 계산한 예상과 실제 채혈시간을 기록마다 비교해서(실제 ÷ 그날 예상), 그 가운데 값(중간값)을 곱해요. 튀는 기록 하나에 크게 흔들리지 않게 하려는 거예요." + (pf.clamped ? " 중간값이 " + pf.median.toFixed(2) + "로 너무 커서 0.7~1.4 사이로 제한했어요. 기기나 혈소판 수치가 맞게 적혔는지 확인해 보세요." : "") }),
       el("div", { class: "tbl-wrap" }, [t])
     ]);
   }
@@ -3013,9 +3029,10 @@ var Store = (function () {
     var acc = {};
     Object.keys(S.days).forEach(function (d) {
       var x = S.days[d].don;
+      if (x && x.dur && x.type === "plasma") (acc["~plasma"] = acc["~plasma"] || []).push(x.dur);
       if (x && x.dur && (x.device === "trima" || x.device === "amicus") && (x.type === "platelet" || x.type === "multi")) { var k = x.device + "|" + x.type; (acc[k] = acc[k] || []).push(x.dur); }
     });
-    return Object.keys(acc).sort().map(function (k) { var a = acc[k], p = k.split("|"); return { label: (p[0] === "trima" ? "트리마" : "아미커스") + " " + (p[1] === "multi" ? "혈소판혈장" : "혈소판"), n: a.length, avg: Math.round(a.reduce(function (s, x) { return s + x; }, 0) / a.length) }; });
+    return Object.keys(acc).sort().map(function (k) { var a = acc[k], p = k.split("|"); return { label: k === "~plasma" ? "혈장" : (p[0] === "trima" ? "트리마" : "아미커스") + " " + (p[1] === "multi" ? "혈소판혈장" : "혈소판"), n: a.length, avg: Math.round(a.reduce(function (s, x) { return s + x; }, 0) / a.length) }; });
   }
 
   /* ---------- restricted drug search ---------- */
