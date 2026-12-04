@@ -703,11 +703,15 @@ if (typeof module !== "undefined") module.exports = Core;
 var Store = (function () {
   "use strict";
   var idb = null;
+  // ?sandbox=1: a test page with its own device storage. Nothing is shared with the real diary,
+  // it never signs in, and it sends no start signal (so it is not counted).
+  var SANDBOX = /[?&]sandbox=1(&|$)/.test(location.search);
+  var DBNAME = SANDBOX ? "blood-diary-sandbox" : "blood-diary-v2";
 
   function openKV() {
     return new Promise(function (resolve, reject) {
       try {
-        var req = indexedDB.open("blood-diary-v2", 1);
+        var req = indexedDB.open(DBNAME, 1);
         req.onupgradeneeded = function () {
           var d = req.result;
           if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv");
@@ -808,6 +812,7 @@ var Store = (function () {
       return kvSet("sbSession", s).then(function () { return s; });
     },
     signIn: async function () {
+      if (SANDBOX) throw httpErr("sandbox");
       var verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
       var challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       try { sessionStorage.setItem("sbPkce", verifier); } catch (e) { throw httpErr("no_storage"); }
@@ -1028,6 +1033,7 @@ var Store = (function () {
   /* Device-only start: one anonymous signal per device so the operator can count starts.
      The body is empty: the server only adds 1 to today's count. No id, no content, no token. */
   async function countLocalStart() {
+    if (SANDBOX) return;
     try {
       if (await kvGet("startCounted")) return;
       var r = await timedFetch(SB.url + "/rest/v1/rpc/count_local_start", { method: "POST", headers: { apikey: SB.key, "Content-Type": "application/json" }, body: "{}" }, 10000);
@@ -1035,7 +1041,9 @@ var Store = (function () {
     } catch (e) {}
   }
   return { clearDocs: clearDocs, countLocalStart: countLocalStart, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
-           LocalBackend: LocalBackend, SupaBackend: SupaBackend, Auth: Auth, SB: SB, hasIDB: function () { return !!idb; } };
+           LocalBackend: LocalBackend, SupaBackend: SupaBackend, Auth: Auth, SB: SB, hasIDB: function () { return !!idb; },
+           sandbox: SANDBOX,
+           wipeSandbox: function () { return new Promise(function (res) { if (!SANDBOX) return res(false); try { if (idb) idb.close(); } catch (e) {} var r = indexedDB.deleteDatabase(DBNAME); r.onsuccess = r.onerror = r.onblocked = function () { res(true); }; }); } };
 })();
 
 /* ==== UI ==== */
@@ -1845,6 +1853,7 @@ var Store = (function () {
     });
   }
   async function migrateV1() {
+    if (Store.sandbox) return;
     var old = await readV1();
     if (!old) return;
     var n = 0, failed = 0;
@@ -3635,6 +3644,7 @@ var Store = (function () {
     if (!isOpDevice()) { go("log"); return; }
     v.appendChild(el("div", { class: "row between" }, [
       el("p", { class: "fine", text: "운영자 계정에만 보이는 탭이에요. 숫자만 세고 기록 내용은 볼 수 없어요." }),
+      el("button", { class: "btn small", type: "button", text: "🧪 테스트 페이지 열기", onclick: function () { window.open(location.pathname + "?sandbox=1", "_blank", "noopener"); } }),
       el("button", { class: "btn small", type: "button", text: "👀 일반 이용자 화면 보기", onclick: function () {
         S.guestView = true; S.tab = "log"; try { history.replaceState(null, "", "#log"); } catch (e) {} buildShell(); toast("일반 이용자에게 보이는 화면이에요. 위의 버튼으로 돌아올 수 있어요.", 3500);
       } })
@@ -3855,6 +3865,7 @@ var Store = (function () {
      No account vault yet: upload as-is and create a recovery code.
      Account vault exists: re-encrypt this device's records with the account key and merge (dates already in the account win). */
   function googleBtnInline() {
+    if (Store.sandbox) return el("p", { class: "fine", text: "테스트 페이지에서는 Google 동기화를 쓸 수 없어요." });
     return el("button", { class: "btn", type: "button", text: "Google로 로그인 (동기화 준비)", onclick: function (e) {
       if (S.dirty) { toast("저장하지 않은 일기가 있습니다. 먼저 저장해 주세요."); return; }
       busy(e.currentTarget, true, "Google로 이동 중…");
@@ -4252,13 +4263,13 @@ var Store = (function () {
     showLock(el("div", { class: "stack" }, [
       el("h1", { text: "어떻게 쓸까요?" }),
       note ? el("p", { class: "err", role: "alert", text: note }) : null,
-      el("div", { class: "stack tight" }, [
+      Store.sandbox ? el("p", { class: "notice", text: "테스트 페이지에서는 Google 로그인을 쓸 수 없어요. 실제 계정 기록이 바뀌지 않게 하려는 거예요. '로그인 없이 이 기기에만'으로 시작해 보세요." }) : el("div", { class: "stack tight" }, [
         googleBtn("Google로 로그인하고 시작"),
         el("p", { class: "fine", text: "휴대폰과 PC에서 같은 기록을 봅니다. 서버에는 암호문만 저장되어 운영자도 내용을 볼 수 없습니다. Google 계정에서는 이메일만 받고, 이름·프로필 사진은 저장하지 않습니다." })
       ]),
       el("div", { class: "stack tight" }, [
         el("button", { class: "btn block", type: "button", text: "로그인 없이 이 기기에만", onclick: function () { S.startLocal = true; boot(); } }),
-        el("p", { class: "fine", text: "기록은 서버로 보내지 않습니다. 이용자 수를 세는 시작 신호만 처음 한 번 보내며, 이때 접속 IP가 서버 업체 기록에 남습니다. 다른 기기로는 백업 파일로 옮기고, 나중에 설정에서 동기화를 켤 수 있습니다." })
+        el("p", { class: "fine", text: Store.sandbox ? "테스트 페이지는 서버로 아무것도 보내지 않고, 이용자 수에도 들어가지 않아요." : "기록은 서버로 보내지 않습니다. 이용자 수를 세는 시작 신호만 처음 한 번 보내며, 이때 접속 IP가 서버 업체 기록에 남습니다. 다른 기기로는 백업 파일로 옮기고, 나중에 설정에서 동기화를 켤 수 있습니다." })
       ])
     ]));
   }
@@ -4332,6 +4343,24 @@ var Store = (function () {
   window.addEventListener("pagehide", function () { if (S.unlocked) lock(); });
   ["pointerdown", "keydown", "input", "scroll"].forEach(function (ev) { document.addEventListener(ev, function () { if (S.unlocked) bumpIdle(); }, { passive: true, capture: true }); });
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+  function sandboxBar() {
+    if (!Store.sandbox || document.getElementById("sandboxbar")) return;
+    document.title = "[테스트] " + document.title;
+    var bar = el("div", { id: "sandboxbar", class: "guestbar sandboxbar", role: "status" }, [
+      el("span", { text: "🧪 테스트 페이지 · 여기 기록은 실제 일기에 반영되지 않아요" }),
+      el("span", { class: "row" }, [
+        el("button", { class: "btn small", type: "button", text: "처음부터 다시", onclick: function (e) {
+          armed(e.currentTarget, "한 번 더 누르면 테스트 기록을 모두 지워요", async function () {
+            try { if (S.unlocked) lock(); } catch (x) {}
+            await Store.wipeSandbox(); location.reload();
+          });
+        } }),
+        el("button", { class: "btn small", type: "button", text: "닫기", onclick: function () { window.close(); setTimeout(function () { location.href = location.pathname; }, 300); } })
+      ])
+    ]);
+    document.body.insertBefore(bar, document.body.firstChild);
+  }
+  function start() { sandboxBar(); boot(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 
