@@ -91,9 +91,11 @@ jobs:
             echo "**모르는 변경이라면** 바로 Supabase 비밀번호를 바꾸고, 운영자 화면의 보안 알림을 확인하세요."
           } > body.md
 
-          if [ "$ev" = 0 ] && [ "$sp" = 0 ]; then
-            open_issue "보안 알림" "🚨 보안 알림: 설정 변경 감지 ($NOW_KST)" body.md 1
-          else
-            open_issue "보안 알림" "🚨 보안 알림 ($NOW_KST)" body.md 0
+          # the same findings are reported once, even though the hourly windows overlap
+          key=$(jq -c '[.events, .drift, .spikes]' r.json | sha256sum | cut -c1-16)
+          echo "<!-- watch:$key -->" >> body.md
+          if gh api "repos/$REPO/issues?state=all&per_page=30" --jq '.[].body // ""' | grep -q "watch:$key"; then
+            echo "Already reported ($key)."; exit 0
           fi
+          gh issue create -R "$REPO" --title "🚨 보안 알림 ($NOW_KST)" --body-file body.md
           exit 1
