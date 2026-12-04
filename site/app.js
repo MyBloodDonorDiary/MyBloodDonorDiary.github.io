@@ -1605,7 +1605,7 @@ var Store = (function () {
       openModal("건강 정보 처리 동의 [선택]", [list, err, el("button", { class: "btn primary", type: "button", text: "동의합니다", onclick: async function () {
         try { var c = (await Store.kvGet("consent")) || { v: CONSENT_V, at: Date.now() }; c.health = true; c.healthAt = Date.now(); await Store.kvSet("consent", c); }
         catch (e) { err.textContent = "저장하지 못했습니다."; return; }
-        S.consentHealth = true; closeModal(); toast("건강 정보 입력란을 켰습니다"); refresh();
+        S.consentHealth = true; closeModal(); toast("건강 정보 입력란을 켰습니다"); refresh(true);
       } })]);
       return;
     }
@@ -1625,7 +1625,7 @@ var Store = (function () {
             if (empty) await deleteDay(copy.date); else await saveDay(copy);
           }
           var c = (await Store.kvGet("consent")) || { v: CONSENT_V, at: Date.now() }; c.health = false; c.healthOffAt = Date.now(); await Store.kvSet("consent", c);
-          S.consentHealth = false; closeModal(); toast("건강 정보 동의를 철회하고 기록을 지웠습니다", 4000); refresh();
+          S.consentHealth = false; closeModal(); toast("건강 정보 동의를 철회하고 기록을 지웠습니다", 4000); refresh(true);
         } catch (x) { busy(b, false); err.textContent = "일부를 지우지 못했습니다. 다시 시도해 주세요."; }
       } })
     ]);
@@ -2045,9 +2045,11 @@ var Store = (function () {
      APP SHELL
      ================================================================ */
   var TABS = [["log", "일기", "일기"], ["trends", "검사 통계", "검사"], ["time", "예상 시간", "시간"], ["stats", "헌혈 통계", "통계"], ["prefs", "설정", "설정"]];
+  function isOpDevice() { return !!(S.local && S.local.op) && S.mode === "cloud" && S.isOperator !== false; }
+  function tabsList() { return isOpDevice() ? TABS.concat([["ops", "운영자", "운영"]]) : TABS; }
   function buildShell() {
     var app = clear($("app"));
-    var nav = el("nav", { class: "tabs", role: "tablist", "aria-label": "화면" }, TABS.map(function (t) {
+    var nav = el("nav", { class: "tabs" + (tabsList().length > 5 ? " six" : ""), role: "tablist", "aria-label": "화면" }, tabsList().map(function (t) {
       return el("button", { class: "tab", role: "tab", id: "tab-" + t[0], "aria-selected": S.tab === t[0] ? "true" : "false", "aria-label": t[1], onclick: function () { go(t[0]); } }, [el("span", { class: "tl", text: t[1] }), el("span", { class: "ts", "aria-hidden": "true", text: t[2] || t[1] })]);
     }));
     var lockIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -2069,7 +2071,8 @@ var Store = (function () {
     app.appendChild(el("div", { id: "sync", class: "notice", hidden: true }));
     app.appendChild(el("main", { id: "view" }));
     var h = (location.hash || "").replace("#", "");
-    if (TABS.some(function (t) { return t[0] === h; })) S.tab = h;
+    if (tabsList().some(function (t) { return t[0] === h; })) S.tab = h;
+    if (S.tab === "ops" && !isOpDevice()) S.tab = "log";
     go(S.tab);
   }
   function askNickname() {
@@ -2091,7 +2094,7 @@ var Store = (function () {
   function go(tab) {
     if (S.tab === "log" && tab !== "log" && S.dirty) { if (!confirmLeave()) return; }
     S.tab = tab;
-    TABS.forEach(function (t) { var b = $("tab-" + t[0]); if (b) b.setAttribute("aria-selected", t[0] === tab ? "true" : "false"); });
+    tabsList().forEach(function (t) { var b = $("tab-" + t[0]); if (b) b.setAttribute("aria-selected", t[0] === tab ? "true" : "false"); });
     try { history.replaceState(null, "", "#" + tab); } catch (e) {}
     refresh(true);
   }
@@ -2108,6 +2111,7 @@ var Store = (function () {
     else if (S.tab === "stats") renderStats();
     else if (S.tab === "time") renderTime();
     else if (S.tab === "prefs") renderSettings();
+    else if (S.tab === "ops") renderOps();
   }
 
   /* ================================================================
@@ -3538,13 +3542,19 @@ var Store = (function () {
     return r && typeof r === "object" ? r : null;
   }
   async function securityBanner() {
-    if (!S.unlocked || !S.local || !S.local.op) return;
+    if (!S.unlocked || !S.local) return;
+    if (!S.local.op && S.mode === "cloud" && S.backend.rpc && S.isOperator !== false) {   // first time on this device: am I an operator?
+      try { var st = await S.backend.rpc("operator_stats"); S.isOperator = !!(st && typeof st === "object"); } catch (e) { return; }
+      if (!S.isOperator) return;
+      S.local.op = 1; await Store.kvSet("local", S.local); lockWithdraw(); buildShell();
+    }
+    if (!S.local.op) return;
     var r = await fetchSecurity(), n = secCount(r), old = $("secalert");
     if (old) old.remove();
     if (!n) return;
     var bar = el("div", { id: "secalert", class: "secalert", role: "alert" }, [
       el("span", { text: secTest(r) + "🚨 보안 알림 " + n + "건이 있어요." }),
-      el("button", { class: "btn small", type: "button", text: "확인하기", onclick: function () { S.openSec = true; go("prefs"); } })]);
+      el("button", { class: "btn small", type: "button", text: "확인하기", onclick: function () { S.openSec = true; go("ops"); } })]);
     var sync = $("sync"); if (sync && sync.parentNode) sync.parentNode.insertBefore(bar, sync);
   }
   function securityPanel(slot) {
@@ -3597,13 +3607,22 @@ var Store = (function () {
     return el("div", { class: "bc", role: "img", "aria-label": label }, [axis, plot, el("span"), xs]);
   }
   /* ---------- operator statistics: only accounts listed as operators get numbers back (counts only, never contents) ---------- */
+  function renderOps() {
+    var v = clear($("view"));
+    if (!isOpDevice()) { go("log"); return; }
+    v.appendChild(el("p", { class: "fine", text: "운영자 계정에만 보이는 탭이에요. 숫자만 세고 기록 내용은 볼 수 없어요." }));
+    operatorPanel(v);
+  }
   function operatorPanel(v) {
     if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return;
-    var slot = el("div"); v.insertBefore(slot, v.firstChild);
+    var slot = el("div", { class: "stack" }); v.appendChild(slot);
+    var wait = el("p", { class: "small muted", text: "불러오는 중…" }); slot.appendChild(wait);
     S.backend.rpc("operator_stats").then(function (s) {
+      wait.remove();
       if (!s || typeof s !== "object") {
         S.isOperator = false; slot.remove();
         if (S.local && S.local.op) { delete S.local.op; Store.kvSet("local", S.local).catch(function () {}); }
+        buildShell();
         return;
       }
       S.isOperator = true; lockWithdraw();
@@ -3637,6 +3656,22 @@ var Store = (function () {
         el("p", { class: "small strong", text: "기록·사진 수 증감" }),
         row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
       ]);
+      /* system status: is everything that runs by itself still running? */
+      function ago(t) { var m = (Date.now() - Date.parse(t)) / 60000; return !isFinite(m) ? "" : m < 60 ? Math.max(1, Math.round(m)) + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; }
+      function stat(ok, k, val, note) { return el("div", { class: "op-stat " + (ok ? "ok" : "bad") }, [el("span", { class: "op-dot", text: ok ? "●" : "▲" }), el("span", { class: "op-sk", text: k }), el("b", { text: val }), note ? el("span", { class: "fine", text: note }) : null]); }
+      var lastOk = s.last_check && (Date.now() - Date.parse(s.last_check)) < 3 * 3600e3;
+      var stockRow = el("div");
+      var sys = el("div", { class: "stack op-sys" }, [
+        stat(lastOk, "보안 점검", s.last_check ? ago(s.last_check) : "기록 없음", lastOk ? "매시간 자동 점검 중" : "점검이 멈췄을 수 있어요. GitHub Actions의 security-watch를 확인하세요."),
+        stockRow,
+        stat((+s.near_quota || 0) === 0, "저장 한도 가까운 계정", n(s.near_quota) + "명", "가장 많이 쓴 계정: 한도의 " + Math.round(+s.top_pct || 0) + "%"),
+        stat(pct < 80, "DB 용량", mb(s.db_bytes) + "MB", "무료 한도 " + LIMIT + "MB의 " + Math.round(pct) + "%")
+      ]);
+      fetch("data/blood-stock.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        var fresh = d && d.date && (Date.parse(today()) - Date.parse(d.date)) / 864e5 <= 1;
+        stockRow.replaceWith(stat(!!fresh, "혈액 보유량", d && d.date ? (+d.date.slice(5, 7)) + "." + (+d.date.slice(8)) + " 자료" : "없음", d && d.fetched ? "가져온 시각: " + ago(d.fetched) : "자동 수집이 멈췄을 수 있어요."));
+      }).catch(function () { stockRow.replaceWith(stat(false, "혈액 보유량", "확인 못 함")); });
+      slot.appendChild(fold("시스템 상태", [sys], true));
       slot.appendChild(fold("운영자 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
           el("p", { class: "op-total num" }, [document.createTextNode(n(g + l)), el("small", { text: "명" })]),
@@ -3650,14 +3685,13 @@ var Store = (function () {
         el("div", { class: "row between" }, [el("p", { class: "small strong", text: "최근 30일 새 이용자" }),
           el("p", { class: "op-legend small" }, [el("i", { class: "op-g" }), " Google  ", el("i", { class: "op-l" }), " 로그인 없이"])]),
         bars,
-        el("p", { class: "fine", text: "운영자 계정에만 보입니다. 숫자만 세고 기록 내용은 볼 수 없습니다. '로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
-      ], false));
+        el("p", { class: "fine", text: "'로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
+      ], true));
     }).catch(function () { slot.remove(); });
   }
   function renderSettings() {
     var v = clear($("view"));
     var st = S.settings;
-    setTimeout(function () { if ($("view") === v) operatorPanel(v); }, 0);
 
     /* profile: hidden once filled; editing needs the PIN */
     var prof;

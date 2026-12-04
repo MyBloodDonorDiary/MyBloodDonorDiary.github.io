@@ -184,3 +184,5 @@ end $$;
 -- 2026-12-04: past 30 days back-filled as estimates (est = true) from docs.updated_at / auth.users.created_at;
 -- operator_stats 'data' items carry 'x' = est.
 alter table watch.data_daily add column if not exists est boolean not null default false;
+-- 2026-12-04: watch.snap() also stores watch.state 'last_check' (heartbeat of the hourly check);
+-- operator_stats gained 'last_check', 'near_quota' (accounts over 80% of a storage limit) and 'top_pct'.
