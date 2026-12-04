@@ -375,12 +375,14 @@ var Core = (function () {
      Amicus ~69 min at PLT 239, 3.1 L) and KRC's stated 60–90 min platelet / 30–40 min plasma.
      V  = Y×10⁵ / (PLT × CE)             blood to process (mL); Y = 3.4×10¹¹ target, CE ≈ real collection efficiency
      Q  = c × TBV(L), clamped            average draw rate, limited by citrate per litre of the donor's blood volume
+     The result is the run time shown on the machine's screen (what donors write down); needle and set-up time
+     are not counted. c is set so V/Q alone reproduces the published run times above at an average 4.8 L blood volume.
      t  = V / Q                          + 8 when plasma is collected at the same time (혈소판혈장)
      Preparation (needle, priming, rinseback) is not counted: the estimate is the collection time only.
      Personal records (actual minutes with PLT and device) rescale the estimate when there are at least 2. */
   var DEVICES = {
-    trima:  { label: "트리마(Trima Accel)", ce: 0.56, c: 10.2, qmin: 36, qmax: 66 },
-    amicus: { label: "아미커스(Amicus)",    ce: 0.55, c: 9.6,  qmin: 34, qmax: 60 }
+    trima:  { label: "트리마(Trima Accel)", ce: 0.56, c: 8.6, qmin: 30, qmax: 56 },
+    amicus: { label: "아미커스(Amicus)",    ce: 0.55, c: 7.8, qmin: 28, qmax: 49 }
   };
   var PLT_YIELD = 3.4, OVERHEAD = 0, PP_ADD = 8, MIN_PLT = 30, MIN_PLASMA = 15;
   function tbvLitres(inp) {
@@ -1417,7 +1419,7 @@ var Store = (function () {
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
     { id: 5, date: "2026-12-04", items: [
-      "성분헌혈 예상 시간에서 준비·반납 시간을 뺐어요. 이제 실제로 채혈하는 시간만 보여 줘요."
+      "성분헌혈 예상 시간을 채혈 기기 화면에 나오는 채혈시간 기준으로 다시 계산했어요. 바늘 꽂기·준비 시간은 빠져요.", "일기의 '실제 채혈시간'에는 기기 화면에 나온 시간을 적어 주세요. 두 번 이상 적으면 내 기록에 맞춰 예상 시간이 자동으로 보정돼요."
     ] },
     { id: 4, date: "2026-12-04", items: [
       "보안 감시를 시작했어요. 누군가 서버의 접근 규칙이나 운영자 목록을 몰래 바꾸려 하면 자동으로 찾아내서 운영자에게 알려요.",
@@ -2486,7 +2488,7 @@ var Store = (function () {
       var dur = el("input", { type: "number", id: "dur", inputmode: "numeric", min: "1", max: "240", step: "1", placeholder: "예: 55" });
       if (don.dur) dur.value = don.dur;
       dur.addEventListener("input", function () { don.dur = dur.value === "" ? null : Math.round(+dur.value); touch(); });
-      var durField = el("div", { class: "field" }, [el("label", { for: "dur", text: "실제 소요시간 (분)" }), dur]);
+      var durField = el("div", { class: "field" }, [el("label", { for: "dur", text: "실제 채혈시간 (분, 기기 화면)" }), dur]);
       estEl = null;
       if (don.type === "platelet" || don.type === "multi") { estEl = el("div", { class: "est", id: "est" }); donBody.appendChild(el("div", { class: "grid2" }, [durField, estEl])); }
       else donBody.appendChild(durField);
@@ -2499,15 +2501,15 @@ var Store = (function () {
       clear(e);
       var don = D.don;
       if (!(don.type === "platelet" || don.type === "multi")) { don.est = null; return; }
-      if (!S.consentHealth) { e.appendChild(el("span", { class: "fine", text: "설정에서 건강 정보 입력을 켜고 혈소판(PLT)을 넣으면 예상 소요시간이 나와요." })); don.est = null; return; }
+      if (!S.consentHealth) { e.appendChild(el("span", { class: "fine", text: "설정에서 건강 정보 입력을 켜고 혈소판(PLT)을 넣으면 예상 채혈시간이 나와요." })); don.est = null; return; }
       var plt = D.labs.plt;
-      if (!plt) { e.appendChild(el("span", { class: "fine", text: "검사 결과에 혈소판(PLT)을 넣으면 예상 소요시간이 자동으로 채워집니다." })); don.est = null; return; }
+      if (!plt) { e.appendChild(el("span", { class: "fine", text: "검사 결과에 혈소판(PLT)을 넣으면 예상 채혈시간이 자동으로 채워집니다." })); don.est = null; return; }
       var body = myBody(D.vit && D.vit.weight);
       function o(dv) { return Object.assign({ plasma: don.type === "multi", factor: C.personalFactor(S.days, dv, body).factor }, body); }
       var tr = C.estimateMinutes("trima", plt, o("trima")), am = C.estimateMinutes("amicus", plt, o("amicus"));
       var pick = don.device === "trima" ? tr : don.device === "amicus" ? am : null;
       don.est = pick ? pick.minutes : null;
-      e.appendChild(el("span", { class: "k", text: "예상 소요시간 (참고)" }));
+      e.appendChild(el("span", { class: "k", text: "예상 채혈시간 (참고)" }));
       e.appendChild(el("span", { class: "v num", text: pick ? "약 " + pick.minutes + "분" : "트리마 약 " + tr.minutes + "분 · 아미커스 약 " + am.minutes + "분" }));
       e.appendChild(el("button", { type: "button", class: "link small", text: "계산 방법", onclick: function () { openInfo("plt"); } }));
     }
@@ -2952,7 +2954,7 @@ var Store = (function () {
         if (+plt.value < 150) out.appendChild(el("p", { class: "warn small", text: "혈소판 15만(150) 미만이면 혈소판 성분헌혈을 할 수 없습니다." }));
       }
       var own = deviceAverages();
-      if (own.length) out.appendChild(el("p", { class: "small", text: "내 실제 평균: " + own.map(function (x) { return x.label + " " + x.avg + "분(" + x.n + "회)"; }).join(" · ") }));
+      if (own.length) out.appendChild(el("p", { class: "small", text: "내 실제 채혈시간 평균(기기 화면): " + own.map(function (x) { return x.label + " " + x.avg + "분(" + x.n + "회)"; }).join(" · ") }));
     }
     [plt, hct, w].forEach(function (x) { x.addEventListener("input", calc); });
     v.appendChild(el("div", { class: "panel stack" }, [
@@ -2966,7 +2968,7 @@ var Store = (function () {
       ]),
       (proc === "plasma" ? lh : lp) ? el("p", { class: "fine", text: "최근 검사(" + (proc === "plasma" ? lh : lp).date + ") 값을 불러왔어요." }) : null,
       out,
-      help("얼마나 정확한가요?", "대한적십자사 안내(혈소판 60~90분, 혈장 30~40분)와 발표된 연구(트리마 1회분 약 58분, 아미커스 약 69분)에 맞춘 근사식입니다. 바늘 꽂기·준비·반납 시간은 빼고 실제로 채혈하는 시간만 계산해요. 채혈 속도는 몸무게만이 아니라 키·성별로 계산한 혈액량에 따라 정해집니다. 실제 시간은 혈관 상태, 기기 설정, 목표량에 따라 ±20% 정도 달라질 수 있어요. 일기에 채혈 기기와 실제 걸린 시간, 혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 자동으로 보정합니다."),
+      help("얼마나 정확한가요?", "대한적십자사 안내(혈소판 60~90분, 혈장 30~40분)와 발표된 연구(트리마 1회분 약 58분, 아미커스 약 69분)에 맞춘 근사식입니다. 바늘 꽂기·준비 시간은 빼고, 채혈 기기 화면에 나오는 채혈시간을 기준으로 계산해요. 채혈 속도는 몸무게만이 아니라 키·성별로 계산한 혈액량에 따라 정해집니다. 실제 시간은 혈관 상태, 기기 설정, 목표량에 따라 ±20% 정도 달라질 수 있어요. 일기에 채혈 기기와 실제 걸린 시간, 혈소판 수치를 2번 이상 적으면 내 기록에 맞춰 자동으로 보정합니다."),
     ]));
     calc();
   }
@@ -3958,7 +3960,7 @@ var Store = (function () {
         busy(go, true, "만드는 중…");
         try {
           var files = [], rows = [], H = C.htmlEsc;
-          var head = ["날짜", "구분", "헌혈 종류", "헌혈 장소", "채혈 기기", "실제 소요시간(분)", "증서번호"]
+          var head = ["날짜", "구분", "헌혈 종류", "헌혈 장소", "채혈 기기", "실제 채혈시간(분)", "증서번호"]
             .concat(C.LABS.map(function (d) { return d.code + " (" + d.unit + ")"; }))
             .concat(C.VITALS.map(function (d) { return d.name + " (" + d.unit + ")"; }))
             .concat(["헌혈 후 증상", "헌혈 후 메모", "일기", "사진"]);
