@@ -2592,7 +2592,10 @@ var Store = (function () {
       var hint = el("span", { class: "fine" });
       var f = el("details", { class: "sec hfold" }, [el("summary", { class: "sec-h" }, [el("h3", { text: title }), hint])].concat(kids));
       function paint() { hint.textContent = (count ? count + "개 입력됨 · " : "") + (f.open ? "누르면 닫혀요" : "누르면 열려요"); }
-      f.addEventListener("toggle", paint); paint();
+      // keep it open across redraws (e.g. after filling it from a photo of the results)
+      S.openFolds = S.openFolds || {};
+      if (S.openFolds[title]) f.open = true;
+      f.addEventListener("toggle", function () { S.openFolds[title] = f.open; paint(); }); paint();
       return f;
     }
     if (!resv && !noHealth) box.appendChild(healthFold("검사 결과", nFilled(D.labs), [
