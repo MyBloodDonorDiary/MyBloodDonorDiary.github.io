@@ -3700,7 +3700,7 @@ var Store = (function () {
           el("p", { class: "op-total num" }, [document.createTextNode(n(g + l)), el("small", { text: "명" })]),
           el("p", { class: "small muted", text: "Google " + n(g) + "명 · 로그인 없이 " + n(l) + "명" })]),
         el("div", { class: "op-cards" }, [
-          card("g", "Google 사용자", n(g), "명", [row("최근 7일 새로", "+" + n(s.new_7)), row("오늘 접속", n(s.active_1) + "명"), row("7일 접속", n(s.active_7) + "명")]),
+          card("g", "Google 사용자 (운영자 제외)", n(g), "명", [row("최근 7일 새로", "+" + n(s.new_7)), row("오늘 접속", n(s.active_1) + "명"), row("7일 접속", n(s.active_7) + "명")]),
           card("l", "로그인 없이", n(l), "명", [row("최근 7일 새로", "+" + n(s.local_7)), row("최근 30일 새로", "+" + n(s.local_30))]),
           card("d", "데이터", mb(s.db_bytes), "MB / " + LIMIT + "MB", [meter, row("기록", n(s.entries) + "건"), row("사진", n(s.photos) + "장")])
         ]),
@@ -3708,7 +3708,7 @@ var Store = (function () {
         el("div", { class: "row between" }, [el("p", { class: "small strong", text: "최근 30일 새 이용자" }),
           el("p", { class: "op-legend small" }, [el("i", { class: "op-g" }), " Google  ", el("i", { class: "op-l" }), " 로그인 없이"])]),
         bars,
-        el("p", { class: "fine", text: "'로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
+        el("p", { class: "fine", text: "운영자 계정은 이용자 수에서 빼고 셉니다. '로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
       ], true));
     }).catch(function () { slot.remove(); });
   }
