@@ -1415,6 +1415,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 4, date: "2026-12-04", items: [
+      "보안 감시를 시작했어요. 누군가 서버의 접근 규칙이나 운영자 목록을 몰래 바꾸려 하면 자동으로 찾아내서 운영자에게 알려요.",
+      "알림에는 무엇이 바뀌었는지만 담겨요. 이메일이나 기록 내용 같은 개인정보는 들어가지 않아요."
+    ] },
     { id: 3, date: "2026-12-03", items: [
       "내 혈액형: 설정 → 내 정보에서 혈액형과 Rh−를 고르면 첫 화면에 표시되고, 혈액 보유량에서 내 혈액형이 강조돼요.",
       "헌혈카페(한마음혈액원)도 '헌혈의집 찾기'에서 '헌혈카페'로 검색할 수 있어요.",
@@ -3499,6 +3503,30 @@ var Store = (function () {
       if (S.openSec) { S.openSec = false; try { f.scrollIntoView({ block: "start" }); } catch (e) {} }
     }).catch(function () {});
   }
+  /* small stacked bar chart: y-axis values, the total above each bar, a date under every 7th day */
+  function barChart(days, series, label) {
+    var tot = days.map(function (d) { return series.reduce(function (a, k) { return a + Math.max(0, +d[k.key] || 0); }, 0); });
+    var peak = Math.max.apply(null, tot.concat([0]));
+    var top = Math.max(1, peak);
+    var step = top <= 4 ? 1 : Math.ceil(top / 4);   // round grid steps
+    top = step * Math.ceil(top / step);
+    var ticks = []; for (var v = top; v >= 0; v -= step) ticks.push(v);
+    var plot = el("div", { class: "bc-plot" }, ticks.map(function (t) {
+      return el("i", { class: "bc-grid", style: "bottom:" + (t / top * 100) + "%" });
+    }).concat(days.map(function (d, i) {
+      var parts = series.map(function (k) { var x = Math.max(0, +d[k.key] || 0); return x ? el("i", { class: k.cls, style: "height:" + (x / top * 100) + "%" }) : null; });
+      var tip = d.label + " · " + series.map(function (k) { return k.name + " " + (+d[k.key] || 0) + k.unit; }).join(" · ");
+      return el("span", { class: "bc-col", title: tip, onclick: function () { toast(tip, 2500); } },
+        parts.concat([tot[i] ? el("b", { class: "bc-num" + (i === days.length - 1 || tot[i] === peak ? " key" : ""), style: "bottom:" + (tot[i] / top * 100) + "%", text: String(tot[i]) }) : null]));
+    })));
+    var axis = el("div", { class: "bc-axis" }, ticks.map(function (t) { return el("span", { style: "bottom:" + (t / top * 100) + "%", text: String(t) }); }));
+    var n = days.length;
+    var xs = el("div", { class: "bc-x" }, days.map(function (d, i) {
+      var show = i === n - 1 || (n - 1 - i) % 7 === 0;
+      return el("span", { class: show ? (i === n - 1 ? "on last" : "on") : "" }, show ? [el("em", { text: i === n - 1 ? "오늘" : d.label })] : []);
+    }));
+    return el("div", { class: "bc", role: "img", "aria-label": label }, [axis, plot, el("span"), xs]);
+  }
   /* ---------- operator statistics: only accounts listed as operators get numbers back (counts only, never contents) ---------- */
   function operatorPanel(v) {
     if (S.mode !== "cloud" || !S.backend.rpc || S.isOperator === false) return;
@@ -3524,12 +3552,31 @@ var Store = (function () {
       var meter = el("div", { class: "op-meter", role: "img", "aria-label": "DB 사용량 " + mb(s.db_bytes) + "MB / " + LIMIT + "MB" }, [el("span", { style: "width:" + Math.max(1, pct).toFixed(1) + "%" })]);
       var daily = Array.isArray(s.daily) ? s.daily.slice(-30) : [];
       var max = Math.max(1, Math.max.apply(null, daily.map(function (d) { return (+d.n || 0) + (+d.l || 0); })));
-      var bars = el("div", { class: "op-bars", role: "img", "aria-label": "최근 30일 새 이용자 수" }, daily.map(function (d) {
-        var gn = +d.n || 0, ln = +d.l || 0;
-        return el("span", { class: "op-col", title: String(d.d).slice(5) + " · Google " + gn + "명 · 로그인 없이 " + ln + "명" }, [
-          ln ? el("i", { class: "op-l", style: "height:" + (ln / max * 100) + "%" }) : null,
-          gn ? el("i", { class: "op-g", style: "height:" + (gn / max * 100) + "%" }) : null]);
-      }));
+      var bars = barChart(daily.map(function (d) { return { label: (+String(d.d).slice(5, 7)) + "." + (+String(d.d).slice(8, 10)), g: +d.n || 0, l: +d.l || 0 }; }),
+        [{ key: "g", cls: "op-g", name: "Google", unit: "명" }, { key: "l", cls: "op-l", name: "로그인 없이", unit: "명" }], "최근 30일 새 이용자 수");
+      /* records and photos over time: the server keeps one count per day */
+      var hist = Array.isArray(s.data) ? s.data : [];
+      function sgn(x, unit) { x = +x || 0; return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toLocaleString("ko-KR") + unit; }
+      function ymd(t) { var d = new Date(t); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+      var byDay = {}; hist.forEach(function (h) { byDay[h.d] = h; });
+      var nowE = +s.entries || 0, nowP = +s.photos || 0;
+      function since(days) {   // counts now minus the count `days` ago (closest earlier snapshot)
+        var want = ymd(Date.now() - days * 864e5), pick = null;
+        hist.forEach(function (h) { if (h.d <= want) pick = h; });
+        return pick ? "기록 " + sgn(nowE - (+pick.e || 0), "건") + " · 사진 " + sgn(nowP - (+pick.p || 0), "장") : "기록이 쌓이는 중";
+      }
+      var dd = [];
+      for (var k = 29; k >= 0; k--) {
+        var day = ymd(Date.now() - k * 864e5), prev = byDay[ymd(Date.now() - (k + 1) * 864e5)], cur = k === 0 ? { e: nowE, p: nowP } : byDay[day];
+        dd.push({ label: (+day.slice(5, 7)) + "." + (+day.slice(8)), e: cur && prev ? (+cur.e || 0) - (+prev.e || 0) : 0, p: cur && prev ? (+cur.p || 0) - (+prev.p || 0) : 0 });
+      }
+      var dataBox = el("div", { class: "stack op-data" }, [
+        el("div", { class: "row between" }, [el("p", { class: "small strong", text: "기록·사진 수 변화" }),
+          el("p", { class: "op-legend small" }, [el("i", { class: "op-e" }), " 기록  ", el("i", { class: "op-p" }), " 사진"])]),
+        row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
+        barChart(dd, [{ key: "e", cls: "op-e", name: "기록", unit: "건" }, { key: "p", cls: "op-p", name: "사진", unit: "장" }], "최근 30일 하루마다 늘어난 기록과 사진 수"),
+        el("p", { class: "fine", text: "막대 위 숫자는 그날 새로 늘어난 기록+사진 수예요. 화면이 좁으면 가장 많은 날과 오늘만 숫자를 보여 줘요. 막대를 누르면 그날 숫자가 나와요. 서버가 하루에 한 번 개수를 남기고, " + (hist.length ? (+String(hist[0].d).slice(5, 7)) + "." + (+String(hist[0].d).slice(8, 10)) + "부터 쌓이고 있어요." : "오늘부터 쌓기 시작해요.") })
+      ]);
       slot.appendChild(fold("운영자 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
           el("p", { class: "op-total num" }, [document.createTextNode(n(g + l)), el("small", { text: "명" })]),
@@ -3539,10 +3586,10 @@ var Store = (function () {
           card("l", "로그인 없이", n(l), "명", [row("최근 7일 새로", "+" + n(s.local_7)), row("최근 30일 새로", "+" + n(s.local_30))]),
           card("d", "데이터", mb(s.db_bytes), "MB / " + LIMIT + "MB", [meter, row("기록", n(s.entries) + "건"), row("사진", n(s.photos) + "장")])
         ]),
+        dataBox,
         el("div", { class: "row between" }, [el("p", { class: "small strong", text: "최근 30일 새 이용자" }),
           el("p", { class: "op-legend small" }, [el("i", { class: "op-g" }), " Google  ", el("i", { class: "op-l" }), " 로그인 없이"])]),
         bars,
-        el("div", { class: "row between fine" }, [el("span", { text: daily.length ? String(daily[0].d).slice(5).replace("-", ".") : "" }), el("span", { text: "오늘" })]),
         el("p", { class: "fine", text: "운영자 계정에만 보입니다. 숫자만 세고 기록 내용은 볼 수 없습니다. '로그인 없이'는 기기마다 처음 시작할 때 오는 신호를 센 대략적인 수입니다. 이메일 목록은 Supabase 대시보드 → Authentication → Users에서 볼 수 있습니다." })
       ], false));
     }).catch(function () { slot.remove(); });

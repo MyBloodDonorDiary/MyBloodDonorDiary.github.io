@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-I7BzURcuQjj0XvG/2yVkg5QqPp/bXLyOZlexFrXQPYI='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-81RL1Fgqy2dCQbhoVC8mStR7YjLXJ6Re0wjLnH09w6I='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -49,6 +49,25 @@ body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 
 .warn-text { color: var(--warn); }
 .secalert { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; font-size: 0.9rem; border: 1px solid currentColor; }
 .fold.sec-bad { border-color: var(--warn); }
+.op-data .op-row b { font-size: 0.84rem; }
+.op-e { background: var(--accent); } .op-p { background: var(--warn); }
+.bc { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; }
+.bc-axis { position: relative; width: 1.6em; height: 110px; margin-top: 14px; font-size: 10px; color: var(--ink-2); text-align: right; }
+.bc-axis span { position: absolute; right: 0; transform: translateY(50%); line-height: 1; font-variant-numeric: tabular-nums; }
+.bc-plot { container-type: inline-size; position: relative; height: 110px; margin-top: 14px; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--ink-2); }
+.bc-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--line); }
+.bc-col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column-reverse; justify-content: flex-start; }
+.bc-col i { display: block; min-height: 2px; }
+.bc-col i:last-of-type { border-radius: 2px 2px 0 0; }
+.bc-col i + i { box-shadow: 0 -1px 0 var(--card, #fff) inset; }
+.bc-num { position: absolute; left: 50%; transform: translateX(-50%); font-size: 9px; font-weight: 700; color: var(--ink); line-height: 1; padding-bottom: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bc-x { display: flex; gap: 2px; margin-top: 3px; }
+.bc-x span { flex: 1; min-width: 0; position: relative; height: 1.3em; }
+.bc-x span.on::before { content: ""; position: absolute; top: -3px; left: 50%; height: 4px; border-left: 1px solid var(--ink-2); }
+.bc-num:not(.key) { display: none; }
+@container (min-width: 460px) { .bc-num:not(.key) { display: block; } }
+.bc-x em { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 10px; color: var(--ink-2); white-space: nowrap; }
+.bc-x span.last em { left: auto; right: 0; transform: none; font-weight: 700; color: var(--ink); }
 .fold.sec-bad > summary h2 { color: var(--warn); }
 .ctr-list { height: min(58vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
 .ctr-list > * { flex-shrink: 0; }
@@ -579,6 +598,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </div>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=749d6b8c4b" defer></script>
+<script src="app.js?v=061b9717b0" defer></script>
 </body>
 </html>

@@ -151,3 +151,33 @@ revoke all on function public.operator_security(), public.operator_security_ack(
 grant execute on function public.operator_security(), public.operator_security_ack() to authenticated;
 
 select watch.rebaseline();
+
+-- 2026-12-04: one data snapshot per day for the operator's "기록·사진 수 변화" chart.
+-- Recorded by the hourly watcher call (the last call of the day wins). Counts only.
+create table if not exists watch.data_daily (
+  day date primary key,
+  db_bytes bigint not null, bytes bigint not null, entries int not null, photos int not null,
+  users int not null, local_total int not null, at timestamptz not null default now()
+);
+revoke all on watch.data_daily from public, anon, authenticated;
+create or replace function watch.snap() returns void
+language sql security definer set search_path = '' as $$
+  insert into watch.data_daily (day, db_bytes, bytes, entries, photos, users, local_total, at)
+  select (now() at time zone 'Asia/Seoul')::date, pg_database_size(current_database()),
+         (select coalesce(sum(octet_length(body::text)), 0) from public.docs),
+         (select count(*) from public.docs where col = 'entries'),
+         (select count(*) from public.docs where col = 'photos'),
+         (select count(*) from auth.users),
+         (select coalesce(sum(n), 0) from public.local_starts), now()
+  on conflict (day) do update set db_bytes = excluded.db_bytes, bytes = excluded.bytes, entries = excluded.entries,
+    photos = excluded.photos, users = excluded.users, local_total = excluded.local_total, at = excluded.at;
+$$;
+revoke all on function watch.snap() from public, anon, authenticated;
+create or replace function public.security_report(p_since timestamptz) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform watch.snap();
+  return watch.report(p_since);
+end $$;
+-- operator_stats() gained:  'data', (select jsonb_agg({d, db, b, e, p} order by day) from watch.data_daily where day > today - 31)
+-- [test] drills: set local watch.test = 'on' inside a transaction; watch.tag() prefixes logged events with "[test] ".
