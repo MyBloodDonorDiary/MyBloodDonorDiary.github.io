@@ -1043,6 +1043,32 @@ var Store = (function () {
   return { clearDocs: clearDocs, countLocalStart: countLocalStart, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
            LocalBackend: LocalBackend, SupaBackend: SupaBackend, Auth: Auth, SB: SB, hasIDB: function () { return !!idb; },
            sandbox: SANDBOX,
+           // test page guard: only on a device where the real diary is marked as an operator's, and test records last 24 hours
+           sandboxGate: function () {
+             return new Promise(function (resolve) {
+               var r;
+               try { r = indexedDB.open("blood-diary-v2"); } catch (e) { resolve({ op: false }); return; }
+               r.onupgradeneeded = function () { try { r.transaction.abort(); } catch (e) {} };
+               r.onerror = function () { resolve({ op: false }); };
+               r.onsuccess = function () {
+                 var d = r.result;
+                 if (!d.objectStoreNames.contains("kv")) { d.close(); resolve({ op: false }); return; }
+                 var g = d.transaction("kv").objectStore("kv").get("local");
+                 g.onsuccess = function () { d.close(); resolve({ op: !!(g.result && g.result.op) }); };
+                 g.onerror = function () { d.close(); resolve({ op: false }); };
+               };
+             }).then(async function (res) {
+               await openKV();
+               var made = await kvGet("sbCreated");
+               if (made && Date.now() - made > 24 * 3600e3) {
+                 try { idb.close(); } catch (e) {}
+                 await new Promise(function (ok) { var x = indexedDB.deleteDatabase(DBNAME); x.onsuccess = x.onerror = x.onblocked = function () { ok(); }; });
+                 await openKV(); made = null; res.expired = true;
+               }
+               if (!made) await kvSet("sbCreated", Date.now());
+               return res;
+             });
+           },
            wipeSandbox: function () { return new Promise(function (res) { if (!SANDBOX) return res(false); try { if (idb) idb.close(); } catch (e) {} var r = indexedDB.deleteDatabase(DBNAME); r.onsuccess = r.onerror = r.onblocked = function () { res(true); }; }); } };
 })();
 
@@ -4369,7 +4395,7 @@ var Store = (function () {
     if (!Store.sandbox || document.getElementById("sandboxbar")) return;
     document.title = "[테스트] " + document.title;
     var bar = el("div", { id: "sandboxbar", class: "guestbar sandboxbar", role: "status" }, [
-      el("span", { text: "🧪 테스트 페이지 · 실제 일기에 반영되지 않아요 · PIN " + SANDBOX_PIN + " 자동 입력이라 진짜 개인정보는 넣지 마세요" }),
+      el("span", { text: "🧪 테스트 페이지 · 실제 일기에 반영되지 않아요 · PIN " + SANDBOX_PIN + " 자동 입력이라 진짜 개인정보는 넣지 마세요 · 24시간 뒤 자동 삭제" }),
       el("span", { class: "row" }, [
         el("button", { class: "btn small", type: "button", text: "처음부터 다시", onclick: function (e) {
           armed(e.currentTarget, "한 번 더 누르면 테스트 기록을 모두 지워요", async function () {
@@ -4382,7 +4408,23 @@ var Store = (function () {
     ]);
     document.body.insertBefore(bar, document.body.firstChild);
   }
-  function start() { sandboxBar(); boot(); }
+  async function start() {
+    if (!Store.sandbox) { boot(); return; }
+    var g = { op: false };
+    try { g = await Store.sandboxGate(); } catch (e) {}
+    if (!g.op) {   // not an operator's device: the test page is not a place to keep a diary
+      document.title = "[테스트] " + document.title;
+      showLock(el("div", { class: "stack" }, [
+        el("h1", { text: "테스트 페이지" }),
+        el("p", { class: "muted", text: "테스트 페이지는 운영자 기기에서만 열 수 있어요. 일기는 아래 주소에서 써 주세요." }),
+        el("a", { class: "btn primary block", href: location.pathname, text: "나의 헌혈 일기로 가기" })
+      ]));
+      return;
+    }
+    sandboxBar();
+    if (g.expired) setTimeout(function () { toast("테스트 기록은 24시간이 지나 자동으로 지웠어요.", 4000); }, 800);
+    boot();
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 
