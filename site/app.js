@@ -1247,7 +1247,14 @@ var Store = (function () {
     if ($("p1") && $("p2")) { put("p1", SANDBOX_PIN); put("p2", SANDBOX_PIN); submit($("p1")); return; }
     if ($("q-ans")) { put("q-ans", "sandboxtest"); submit($("q-ans")); return; }
     if ($("rcode") && $("saved")) { var ok = $("saved"); if (!ok.checked) { ok.checked = true; ok.dispatchEvent(new Event("change", { bubbles: true })); } var go = L.querySelector("button.btn.primary"); if (go && !go.disabled) go.click(); return; }
-    if ($("pin") && !$("p1")) { if (put("pin", SANDBOX_PIN)) submit($("pin")); }
+    if ($("pin") && !$("p1")) {
+      if (S._sbTried) {   // the automatic PIN did not open it: this test diary was made with another PIN
+        if (!$("sb-hint")) $("pin").closest(".lock-card").appendChild(el("p", { id: "sb-hint", class: "notice", text: "자동 PIN(" + SANDBOX_PIN + ")이 맞지 않아요. 예전에 직접 정한 PIN을 넣거나, 위의 '처음부터 다시'를 두 번 눌러 새로 시작하세요." }));
+        return;
+      }
+      S._sbTried = true;
+      if (put("pin", SANDBOX_PIN)) { submit($("pin")); setTimeout(sandboxAuto, 1500); }
+    }
   }
   /* live "일치합니다" check under a PIN-confirm pair; call after both inputs are in the DOM */
   function pinMatch(a, b) {
