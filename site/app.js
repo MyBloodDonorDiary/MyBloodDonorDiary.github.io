@@ -2531,7 +2531,10 @@ var Store = (function () {
     function nFilled(bag) { return Object.keys(bag || {}).filter(function (k) { return bag[k] !== "" && bag[k] != null; }).length; }
     // folded by default so the day doesn't look crowded; the title tells whether anything is filled in
     function healthFold(title, count, kids) {
-      var f = el("details", { class: "sec hfold" }, [el("summary", { class: "sec-h" }, [el("h3", { text: title }), el("span", { class: "fine", text: count ? count + "개 입력됨" : "누르면 열려요" })])].concat(kids));
+      var hint = el("span", { class: "fine" });
+      var f = el("details", { class: "sec hfold" }, [el("summary", { class: "sec-h" }, [el("h3", { text: title }), hint])].concat(kids));
+      function paint() { hint.textContent = (count ? count + "개 입력됨 · " : "") + (f.open ? "누르면 닫혀요" : "누르면 열려요"); }
+      f.addEventListener("toggle", paint); paint();
       return f;
     }
     if (!resv && !noHealth) box.appendChild(healthFold("검사 결과", nFilled(D.labs), [
@@ -3567,11 +3570,6 @@ var Store = (function () {
       var dataBox = el("div", { class: "stack op-data" }, [
         el("p", { class: "small strong", text: "기록·사진 수 증감" }),
         row("어제보다", since(1)), row("7일 전보다", since(7)), row("30일 전보다", since(30)),
-        el("p", { class: "fine", text: "서버가 하루에 한 번 개수를 남겨요." + (function () {
-          var real = hist.filter(function (h) { return !h.x; })[0];
-          if (!hist.some(function (h) { return h.x; })) return "";
-          return " " + (real ? (+String(real.d).slice(5, 7)) + "." + (+String(real.d).slice(8, 10)) + " 이전" : "지난") + " 값은 서버에 남은 마지막 수정 시각으로 거꾸로 계산한 추정치예요. 나중에 고친 기록은 고친 날에 늘어난 것으로 잡혀요.";
-        })() })
       ]);
       slot.appendChild(fold("운영자 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
