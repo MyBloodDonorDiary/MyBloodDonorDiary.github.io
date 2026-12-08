@@ -3641,6 +3641,14 @@ var Store = (function () {
           catch (e) { toast("처리하지 못했어요. 잠시 뒤 다시 해 주세요."); }
         } })
       ] : [el("p", { class: "small", text: "✅ 최근 이상 징후가 없어요." })];
+      var drills = Array.isArray(r.drills) ? r.drills : [];
+      if (drills.length) {   // finished drills: a record, not an alert
+        kids.push(el("details", { class: "help" }, [
+          el("summary", { text: "🧪 최근 모의훈련 기록 " + drills.length + "건 (실제 침입 아님)" }),
+          el("ul", { class: "notice-list small" }, drills.map(function (e) { return el("li", { text: t(e.at) + " · " + e.detail }); })),
+          el("p", { class: "fine", text: "외부에서 공격해 본 결과표는 GitHub 저장소의 [test] 이슈에 있어요." })
+        ]));
+      }
       var lastOk = lastCheck && (Date.now() - Date.parse(lastCheck)) < 3 * 3600e3;
       kids.push(statRow(lastOk, "자동 보안 점검", lastCheck ? agoText(lastCheck) : "아직 없음", lastOk ? "매시간 GitHub에서 서버를 점검하고 있어요." : "최근 3시간 동안 점검 기록이 없어요. GitHub가 예약 실행을 늦추거나 건너뛴 경우가 많고, 계속되면 GitHub → Actions → security-watch를 확인하세요."));
       kids.push(el("p", { class: "fine", text: "운영자 목록·접근 규칙·서버 함수가 바뀌거나 가입·저장이 갑자기 몰리면 여기와 GitHub 알림으로 알려 드려요." }));

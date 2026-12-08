@@ -191,3 +191,4 @@ alter table watch.data_daily add column if not exists est boolean not null defau
 --  * count_local_start: at most 10 signals a minute site-wide (watch.rate) and 1000 a day.
 --  * watch.on_ddl also logs policy changes and GRANT/REVOKE (commands without a schema of their own).
 -- 2026-12-08: Edge Function unlock-pepper retired (returns 410, reads no secret); client code removed. Daily outside check: .github/workflows/security-drill.yml (05:41 KST).
+-- 2026-12-08: finished drills are kept as kind 'drilllog' (not alerts); operator_security() returns them as 'drills' (14 days).
