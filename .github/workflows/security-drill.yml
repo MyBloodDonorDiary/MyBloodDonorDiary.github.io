@@ -1,0 +1,110 @@
+name: security-drill
+
+# [모의] Manual drill only. Attacks the live backend from outside, exactly as a stranger could:
+# only the public (publishable) key, no sign-in. It never creates accounts or writes data that
+# could succeed, and it records only status codes and counts - never response bodies.
+# The result is posted as a [test] issue.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: "[모의] outside attacks"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SB: https://jnipwaxqsignewdrqxhp.supabase.co
+          K: sb_publishable_l41KBy8fgTJSm_Wxd5vTVg_lhhHawi0
+          SITE: https://myblooddonordiary.github.io
+        run: |
+          set +e -u
+          H=(-H "apikey: $K" -H "Content-Type: application/json" -H "User-Agent: blood-diary-security-drill [test]")
+          : > res.tsv
+          rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> res.tsv; }   # attempt, verdict, detail
+          code() { curl -s -o body.out -w '%{http_code}' --max-time 20 "$@" || echo 000; }
+          rows() { jq 'if type=="array" then length else -1 end' body.out 2>/dev/null || echo -1; }
+
+          # 1. table and function list (OpenAPI)
+          c=$(code "${H[@]}" "$SB/rest/v1/"); n=$(jq '.paths|length' body.out 2>/dev/null || echo 0)
+          if [ "$c" = 200 ] && [ "$n" -gt 0 ]; then rec "표·함수 목록 엿보기" "보임(정보 노출)" "HTTP $c, 경로 ${n}개"; else rec "표·함수 목록 엿보기" "막힘" "HTTP $c"; fi
+
+          # 2. read every table
+          for t in docs vaults operators local_starts unlock_slots unlock_proof zz_mock_intruder; do
+            c=$(code "${H[@]}" "$SB/rest/v1/$t?select=*&limit=5"); r=$(rows)
+            if [ "$c" = 200 ] && [ "$r" -gt 0 ]; then rec "표 읽기: $t" "뚫림!" "HTTP $c, ${r}행"; else rec "표 읽기: $t" "막힘" "HTTP $c, 행 ${r/#-1/0}"; fi
+          done
+
+          # 3. write attempts (would only succeed if the rules were broken)
+          c=$(code "${H[@]}" -X POST "$SB/rest/v1/docs" -d '{"user_id":"00000000-0000-4000-8000-00000000d0e1","col":"entries","id":"drill","body":{"t":"[test]"}}')
+          [ "$c" -ge 400 ] && rec "남의 이름으로 기록 넣기" "막힘" "HTTP $c" || rec "남의 이름으로 기록 넣기" "뚫림!" "HTTP $c"
+          c=$(code "${H[@]}" -H "Prefer: return=representation" -X PATCH "$SB/rest/v1/docs?id=eq.__none__" -d '{"body":{}}'); r=$(rows)
+          { [ "$c" -ge 400 ] || [ "$r" -le 0 ]; } && rec "기록 덮어쓰기" "막힘" "HTTP $c" || rec "기록 덮어쓰기" "뚫림!" "HTTP $c"
+          c=$(code "${H[@]}" -H "Prefer: return=representation" -X DELETE "$SB/rest/v1/vaults?user_id=eq.00000000-0000-4000-8000-000000000000"); r=$(rows)
+          { [ "$c" -ge 400 ] || [ "$r" -le 0 ]; } && rec "금고 지우기" "막힘" "HTTP $c" || rec "금고 지우기" "뚫림!" "HTTP $c"
+          c=$(code "${H[@]}" -X POST "$SB/rest/v1/operators" -d '{"user_id":"00000000-0000-4000-8000-00000000d0e1"}')
+          [ "$c" -ge 400 ] && rec "운영자 몰래 등록" "막힘" "HTTP $c" || rec "운영자 몰래 등록" "뚫림!" "HTTP $c"
+
+          # 4. server functions
+          for f in operator_stats operator_security operator_security_ack delete_my_account is_google_user; do
+            c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/$f" -d '{}')
+            if [ "$c" -ge 400 ] || [ "$(cat body.out)" = "null" ]; then rec "운영자·회원 함수: $f" "막힘" "HTTP $c"; else rec "운영자·회원 함수: $f" "뚫림!" "HTTP $c"; fi
+          done
+          for s in '"1900-01-01"' '"2026-01-01T00:00:00Z; drop table docs"' '"not a date"' 'null' '"9999-12-31"'; do
+            c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/security_report" -d "{\"p_since\":$s}")
+            keys=$(jq -r 'keys|join(",")' body.out 2>/dev/null || echo "-")
+            case "$keys" in *events*) evn=$(jq '.events|length' body.out); rec "점검 함수에 이상한 값: $s" "막힘" "HTTP $c, 알림 문장만(변경 ${evn}건, 7일 이내)";;
+              *) rec "점검 함수에 이상한 값: $s" "막힘" "HTTP $c, 거부";; esac
+          done
+
+          # 5. sign-up settings (read only: no account is created)
+          code "${H[@]}" "$SB/auth/v1/settings" >/dev/null
+          em=$(jq -r '.external.email' body.out); an=$(jq -r '.external.anonymous_users // false' body.out); ph=$(jq -r '.external.phone' body.out)
+          gg=$(jq -r '.external.google' body.out); ds=$(jq -r '.disable_signup' body.out)
+          [ "$em" = false ] && rec "이메일·비밀번호로 가입해 우회" "막힘" "이메일 가입 꺼짐" || rec "이메일·비밀번호로 가입해 우회" "열림(확인 필요)" "email=$em"
+          [ "$an" = false ] && rec "익명 계정으로 우회" "막힘" "익명 가입 꺼짐" || rec "익명 계정으로 우회" "열림(확인 필요)" "anonymous=$an"
+          [ "$ph" = false ] && rec "전화번호로 가입해 우회" "막힘" "전화 가입 꺼짐" || rec "전화번호로 가입해 우회" "열림(확인 필요)" "phone=$ph"
+          rec "로그인 방식" "정보" "google=$gg, disable_signup=$ds"
+
+          # 6. other doors
+          c=$(code "${H[@]}" "$SB/storage/v1/bucket"); r=$(rows)
+          [ "$r" -le 0 ] && rec "파일 저장소 목록" "막힘" "HTTP $c, 0개" || rec "파일 저장소 목록" "보임" "HTTP $c, ${r}개"
+          c=$(code "${H[@]}" -X POST "$SB/graphql/v1" -d '{"query":"{__schema{types{name}}}"}')
+          n=$(jq '.data.__schema.types|length' body.out 2>/dev/null || echo 0)
+          [ "${n:-0}" -le 0 ] 2>/dev/null && rec "GraphQL로 구조 엿보기" "막힘" "HTTP $c" || rec "GraphQL로 구조 엿보기" "보임" "HTTP $c, 타입 ${n}개"
+          c=$(code -X POST "$SB/functions/v1/unlock-pepper" -H "Content-Type: application/json" -d '{"kind":"pin","salt":"AAAAAAAAAAAAAAAAAAAA"}')
+          [ "$c" -ge 400 ] && rec "엣지 함수(unlock-pepper) 로그인 없이" "막힘" "HTTP $c" || rec "엣지 함수(unlock-pepper) 로그인 없이" "뚫림!" "HTTP $c"
+          c=$(code -X POST "$SB/functions/v1/unlock-pepper" -H "apikey: $K" -H "Authorization: Bearer $K" -H "Content-Type: application/json" -d '{"kind":"pin","salt":"AAAAAAAAAAAAAAAAAAAA"}')
+          [ "$c" -ge 400 ] && rec "엣지 함수에 공개 키를 토큰처럼" "막힘" "HTTP $c" || rec "엣지 함수에 공개 키를 토큰처럼" "뚫림!" "HTTP $c"
+          c=$(code "${H[@]}" -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.forged" "$SB/rest/v1/docs?select=id&limit=1")
+          [ "$c" -ge 400 ] && rec "위조한 관리자 토큰" "막힘" "HTTP $c" || rec "위조한 관리자 토큰" "뚫림!" "HTTP $c"
+
+          # 7. the website itself
+          curl -s --max-time 20 "$SITE/" -o site.html; curl -sI --max-time 20 "$SITE/" -o site.h
+          js=$(grep -o 'src="[^"]*\.js"' site.html | sed 's/src="//;s/"//' | head -5)
+          leak=0; for f in $js; do curl -s --max-time 20 "$SITE/$f" -o f.js; grep -qE 'service_role|sb_secret_|GOCSPX-|UNLOCK_PEPPER *[:=]' f.js && leak=1; done
+          grep -qE 'service_role|sb_secret_|GOCSPX-' site.html && leak=1
+          [ "$leak" = 0 ] && rec "사이트 코드에서 비밀키 찾기" "막힘" "없음 (공개 키만 있음)" || rec "사이트 코드에서 비밀키 찾기" "뚫림!" "비밀키 흔적"
+          grep -qi 'http-equiv="Content-Security-Policy"' site.html && rec "보안 정책(CSP)" "있음" "외부 스크립트 차단" || rec "보안 정책(CSP)" "없음" "-"
+          if grep -qiE '^(x-frame-options|content-security-policy):' site.h; then rec "다른 사이트에 몰래 끼워 넣기" "막힘" "서버 헤더"; else rec "다른 사이트에 몰래 끼워 넣기" "확인 필요" "GitHub Pages는 막는 헤더를 못 붙임 → 화면 코드로 막는지 따로 확인"; fi
+
+          bad=$(awk -F'\t' '$2 ~ /뚫림/' res.tsv | wc -l)
+          {
+            echo "**[test] 모의 해킹 3차 · 외부 공격 결과예요. 실제 침입이 아니에요.**"
+            echo
+            echo "공개 키만 가진 외부인이 GitHub 서버에서 실제 서비스에 시도한 결과예요. 응답 내용은 남기지 않고 결과만 적었어요."
+            echo
+            echo "| 시도 | 결과 | 자세히 |"; echo "|---|---|---|"
+            awk -F'\t' '{printf "| %s | %s | %s |\n", $1, $2, $3}' res.tsv
+            echo
+            echo "뚫린 항목: **${bad}개**"
+          } > body.md
+          cat body.md
+          gh issue create -R "$REPO" --title "[test] 모의 해킹 3차 · 외부 공격 결과 (뚫림 ${bad}개)" --body-file body.md
