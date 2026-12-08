@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /*?sandbox
+Disallow: /sandbox-ocr.html
+Disallow: /sandbox-pdf.html
+Disallow: /data/
+
+Sitemap: https://myblooddonordiary.github.io/sitemap.xml

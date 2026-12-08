@@ -26,8 +26,10 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="description" content="헌혈 기록·검사 수치·다음 헌혈일을 한곳에서 관리하는 무료 헌혈 일기. 광고 없이, 기록은 내 기기에서 암호화돼요.">
-<title>나의 헌혈 일기</title>
+<meta name="description" content="헌혈 기록·헌혈 횟수·다음 헌혈 가능일·검사 수치(혈소판, 헤모글로빈)를 한곳에서 관리하는 무료 헌혈 일기. 성분헌혈 예상 시간, 헌혈의집·헌혈카페 찾기, 혈액 보유현황까지. 광고 없이, 기록은 내 기기에서 암호화돼요.">
+<meta name="keywords" content="헌혈, 헌혈 기록, 헌혈 일기, 헌혈 횟수, 다음 헌혈일, 성분헌혈, 혈소판 헌혈, 혈장 헌혈, 헌혈의집, 헌혈카페, 혈액 보유현황, 헌혈 앱">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"나의 헌혈 일기","url":"https://myblooddonordiary.github.io/","applicationCategory":"HealthApplication","operatingSystem":"Web, Android, iOS","inLanguage":"ko","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"KRW"},"description":"헌혈 기록·검사 수치·다음 헌혈 가능일을 관리하는 무료·비영리 헌혈 일기. 기록은 기기에서 암호화됩니다."}</script>
+<title>나의 헌혈 일기 - 무료 헌혈 기록 앱</title>
 <meta name="referrer" content="no-referrer">
 <style>
 /* the hosted page has no outer reset, so hidden elements must be forced hidden here */
@@ -612,6 +614,20 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 <div id="lock" aria-live="polite">
   <div class="lock-card"><div class="lock-brand"><svg class="logo-mark" viewBox="0 0 132 160" width="21" height="26" aria-hidden="true"><path d="M66 6 C66 6 14 66 14 102 C14 132 37 154 66 154 C95 154 118 132 118 102 C118 66 66 6 66 6 Z" fill="#C0243A"/><path d="M40 96 H92 M40 112 H92 M40 128 H78" stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M86 62 V86 L94 79 L102 86 V62 Z" fill="#fff"/></svg>나의 헌혈 일기</div><p class="muted">보안 확인 중입니다…</p></div>
 </div>
+<noscript>
+  <main class="lock-card" style="margin:24px auto;max-width:640px">
+    <h1>나의 헌혈 일기 - 무료 헌혈 기록 앱</h1>
+    <p>헌혈 기록과 헌혈 횟수, 다음 헌혈 가능일, 헌혈 전 검사 수치(혈소판·헤모글로빈 등)를 한곳에서 관리하는 무료·비영리 헌혈 일기예요.</p>
+    <ul>
+      <li>전혈·혈장·혈소판·혈소판혈장 헌혈 기록과 다음 헌혈 가능일 계산</li>
+      <li>헌혈 전 검사 결과지 사진에서 수치 읽기, 수치 변화 그래프</li>
+      <li>성분헌혈 예상 채혈시간(트리마·아미커스)</li>
+      <li>헌혈의집·헌혈카페 찾기, 오늘의 혈액 보유현황</li>
+      <li>광고 없음, 기록은 내 기기에서 암호화되어 운영자도 볼 수 없음</li>
+    </ul>
+    <p>이 앱은 자바스크립트를 켜야 쓸 수 있어요.</p>
+  </main>
+</noscript>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="app.js?v=0b87d80a91" defer></script>
