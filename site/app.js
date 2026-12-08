@@ -935,18 +935,6 @@ var Store = (function () {
     var self = this;
     return this.serial("vault", function () { return self.req("DELETE", "vaults?" + self.q()); });
   };
-  // per-slot pepper from the Edge Function (its secret is not in the database)
-  SupaBackend.prototype.pepper = async function (kind, salt) {
-    var tok = await Auth.token(), res;
-    try {
-      res = await timedFetch(SB.url + "/functions/v1/unlock-pepper", { method: "POST",
-        headers: { apikey: SB.key, Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ kind: kind, salt: salt }) });
-    } catch (e) { throw httpErr("network"); }
-    if (!res.ok) throw httpErr(res.status === 503 ? "no_pepper" : "rejected", res.status);
-    var j = await res.json();
-    if (!j || !/^[0-9a-f]{64}$/.test(j.pepper || "")) throw httpErr("rejected");
-    return j.pepper;
-  };
   SupaBackend.prototype.first = function (col) {
     okCol(col);
     return this.req("GET", "docs?select=id,body&" + this.q() + "&col=eq." + col + "&order=id&limit=1").then(function (r) { return Array.isArray(r) && r[0] ? r[0] : null; });
