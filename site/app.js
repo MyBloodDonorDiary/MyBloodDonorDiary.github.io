@@ -4263,7 +4263,8 @@ var Store = (function () {
         }
         var added = 0;
         for (var r = 0; r < recs.length; r++) {
-          var rc = Object.assign(blankDay(recs[r].date), recs[r]);
+          var safe = {}; Object.keys(recs[r]).forEach(function (k) { if (!/^(__proto__|constructor|prototype)$/.test(k)) safe[k] = recs[r][k]; });   // a crafted backup cannot smuggle special keys
+          var rc = Object.assign(blankDay(recs[r].date), safe);
           rc.photos = (rc.photos || []).map(function (p) { return photoMap[p]; }).filter(Boolean);
           try { await saveDay(rc); added++; } catch (x) {}
         }
@@ -4409,7 +4410,7 @@ var Store = (function () {
     document.body.insertBefore(bar, document.body.firstChild);
   }
   async function start() {
-    if (!Store.sandbox) { boot(); return; }
+    if (!Store.sandbox || window.top !== window.self) { boot(); return; }   // boot() refuses to run inside another site's frame
     var g = { op: false };
     try { g = await Store.sandboxGate(); } catch (e) {}
     if (!g.op) {   // not an operator's device: the test page is not a place to keep a diary
