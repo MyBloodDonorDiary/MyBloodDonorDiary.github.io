@@ -3,10 +3,14 @@ name: security-drill
 # [모의] Manual drill only. Attacks the live backend from outside, exactly as a stranger could:
 # only the public (publishable) key, no sign-in. It never creates accounts or writes data that
 # could succeed, and it records only status codes and counts - never response bodies.
-# The result is posted as a [test] issue.
+# Run by hand it is a drill and always posts a [test] issue. On the daily schedule it is a real check:
+# it posts an issue (mentioning the operator) only when something is open. These checks do not trust
+# anything the database says about itself, so they still work if the in-database watcher is tampered with.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "41 20 * * *"   # every day 05:41 KST: the same outside checks; an issue only if something is open
 
 permissions:
   contents: read
@@ -97,7 +101,7 @@ jobs:
 
           bad=$(awk -F'\t' '$2 ~ /뚫림/' res.tsv | wc -l)
           {
-            echo "**[test] 모의 해킹 3차 · 외부 공격 결과예요. 실제 침입이 아니에요.**"
+            echo "**[test] 모의 해킹 · 외부 공격 결과예요. 실제 침입이 아니에요.**"
             echo
             echo "공개 키만 가진 외부인이 GitHub 서버에서 실제 서비스에 시도한 결과예요. 응답 내용은 남기지 않고 결과만 적었어요."
             echo
@@ -107,4 +111,10 @@ jobs:
             echo "뚫린 항목: **${bad}개**"
           } > body.md
           cat body.md
-          gh issue create -R "$REPO" --title "[test] 모의 해킹 3차 · 외부 공격 결과 (뚫림 ${bad}개)" --body-file body.md
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            [ "$bad" -gt 0 ] || { echo "All closed."; exit 0; }
+            sed -i '1s/.*/**@SeonYeopLee 매일 외부 점검에서 열린 곳이 발견됐어요. 바로 확인하세요.**/' body.md
+            gh issue create -R "$REPO" --title "🚨 외부 점검: 열린 곳 ${bad}개" --body-file body.md
+            exit 1
+          fi
+          gh issue create -R "$REPO" --title "[test] 모의 해킹 · 외부 공격 결과 (뚫림 ${bad}개)" --body-file body.md
