@@ -8,7 +8,10 @@ name: security-watch
 
 on:
   schedule:
+    # GitHub often skips or delays hourly runs (in practice every 1.5-3 h), so ask twice an hour.
+    # Repeated findings are reported only once, so the extra runs add no noise.
     - cron: "23 * * * *"
+    - cron: "53 * * * *"
   workflow_dispatch:
     inputs:
       since_minutes:
