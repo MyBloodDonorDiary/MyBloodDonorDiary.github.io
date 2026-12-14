@@ -1,0 +1,69 @@
+name: signup-notify
+
+# Push to the operator's phone (ntfy app) when someone new starts using the diary.
+# The message carries numbers only - never an e-mail or any id.
+# Needs repository secrets: SUPABASE_DB_PASSWORD (same as db-backup) and NTFY_TOPIC (the private channel name).
+
+on:
+  schedule:
+    - cron: "8 * * * *"
+    - cron: "38 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test push"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signup-notify
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DB_PW: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - name: Count newcomers and push
+        run: |
+          set -u
+          [ -n "$DB_PW" ] && [ -n "$TOPIC" ] || { echo "Secrets not set yet."; exit 0; }
+          if [ "${{ inputs.test }}" = "true" ]; then
+            curl -s --max-time 20 -o /dev/null -w "ntfy %{http_code}\n" -H "Title: 나의 헌혈 일기 · 테스트" -H "Tags: drop_of_blood" \
+              -d "[test] 알림이 잘 와요. 새 이용자가 생기면 이렇게 알려 드려요." "https://ntfy.sh/$TOPIC"
+          fi
+          PWE=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["DB_PW"],safe=""))')
+          U=""
+          for h in aws-0-ap-northeast-1 aws-1-ap-northeast-1; do
+            T="postgresql://postgres.jnipwaxqsignewdrqxhp:$PWE@$h.pooler.supabase.com:5432/postgres?sslmode=require"
+            if timeout 20 psql "$T" -Atc "select 1" >/dev/null 2>&1; then U=$T; break; fi
+          done
+          [ -n "$U" ] || { echo "Could not reach the database."; exit 1; }
+          echo "::add-mask::$U"
+          # counts since the last push; the marker moves forward in the same statement
+          R=$(psql "$U" -At -F '|' <<'SQL'
+          with prev as (select coalesce((select v::timestamptz from watch.state where k = 'signup_notified'), now()) t),
+          g as (select count(*) n from auth.users u, prev where u.created_at > prev.t
+                and not exists (select 1 from public.operators o where o.user_id = u.id)),
+          tot as (select count(*) n from auth.users u where not exists (select 1 from public.operators o where o.user_id = u.id)),
+          l_now as (select coalesce(sum(n), 0) n from public.local_starts),
+          l_prev as (select coalesce((select v::bigint from watch.state where k = 'signup_notified_local'), (select n from l_now)) n),
+          upd as (insert into watch.state (k, v, at) values ('signup_notified', now()::text, now()), ('signup_notified_local', (select n from l_now)::text, now())
+                  on conflict (k) do update set v = excluded.v, at = now() returning 1)
+          select g.n, tot.n, (select n from l_now) - (select n from l_prev), (select n from l_now), (select count(*) from upd) from g, tot;
+          SQL
+          )
+          IFS='|' read -r NEWG TOTG NEWL TOTL _ <<<"$R"
+          echo "new google=$NEWG total=$TOTG new local=$NEWL total local=$TOTL"
+          [ "${NEWG:-0}" -gt 0 ] || [ "${NEWL:-0}" -gt 0 ] || { echo "Nobody new."; exit 0; }
+          MSG=""
+          [ "$NEWG" -gt 0 ] && MSG="Google 가입 ${NEWG}명 (총 ${TOTG}명)"
+          [ "$NEWL" -gt 0 ] && MSG="${MSG:+$MSG · }로그인 없이 시작 ${NEWL}회 (총 ${TOTL}회)"
+          curl -s --max-time 20 -o /dev/null -w "ntfy %{http_code}\n" \
+            -H "Title: 나의 헌혈 일기 · 새 이용자" -H "Tags: drop_of_blood,tada" -H "Priority: default" \
+            -d "$MSG" "https://ntfy.sh/$TOPIC"
