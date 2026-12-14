@@ -1472,6 +1472,9 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 7, date: "2026-12-14", items: [
+      "헌혈증서 관리에서 '더하기(+)'와 '빼기(−)'를 따로 고를 수 있어요. 받은 증서나 빠진 증서를 쉽게 맞출 수 있어요."
+    ] },
     { id: 6, date: "2026-12-04", items: [
       "예상 채혈시간은 '예상 시간' 탭에서만 보여요. 일기 화면은 더 간단해졌어요.",
       "내 기록 보정을 자세히 볼 수 있어요. 어떤 기록이 예상보다 짧거나 길었는지 표로 보여 줘요.",
@@ -3554,31 +3557,36 @@ var Store = (function () {
     /* certificates */
     var ce = el("div", { class: "panel stack" }, [el("h3", { text: "헌혈증서 관리" }),
       el("p", { class: "small", text: "헌혈할 때마다 1장씩 받는 것으로 계산합니다. 기부하거나 사용한 만큼 적어 두세요." })]);
-    var kind = el("select", { id: "cl-kind" }, [el("option", { value: "donate", text: "기부" }), el("option", { value: "use", text: "사용" }), el("option", { value: "adjust", text: "보유 수 맞추기(+/-)" })]);
-    var num = el("input", { type: "number", id: "cl-n", inputmode: "numeric", step: "1", value: "1" });
-    var memo = el("input", { type: "text", id: "cl-memo", maxlength: "80", placeholder: "예: 기부처" });
+    var kind = el("select", { id: "cl-kind" }, [el("option", { value: "donate", text: "기부" }), el("option", { value: "use", text: "사용" }), el("option", { value: "plus", text: "더하기(+) · 받았거나 빠진 증서" }), el("option", { value: "minus", text: "빼기(−) · 잃어버렸거나 수 맞추기" })]);
+    var num = el("input", { type: "number", id: "cl-n", inputmode: "numeric", step: "1", min: "1", value: "1" });
+    var memo = el("input", { type: "text", id: "cl-memo", maxlength: "80", placeholder: "예: 기부처, 받은 곳" });
     ce.appendChild(el("div", { class: "grid3" }, [
       el("div", { class: "field" }, [el("label", { for: "cl-kind", text: "구분" }), kind]),
       el("div", { class: "field" }, [el("label", { for: "cl-n", text: "장수" }), num]),
       el("div", { class: "field" }, [el("label", { for: "cl-memo", text: "메모" }), memo])
     ]));
     ce.appendChild(el("button", { class: "btn", type: "button", text: "기록 추가", onclick: function () {
-      var n = Math.round(+num.value); if (!n) return;
+      var n = Math.abs(Math.round(+num.value)); if (!n) { toast("장수를 1 이상으로 적어 주세요"); return; }   // always a count; the kind says + or −
       (S.settings.certLog = S.settings.certLog || []).unshift({ id: newId().slice(0, 8), d: today(), k: kind.value, n: n, m: memo.value.slice(0, 80) });
       saveSettings().then(function () { toast("기록했습니다"); renderStats(); }).catch(function () { toast("저장하지 못했습니다"); });
     } }));
     var log = (S.settings.certLog || []).slice(0, 20);
     if (log.length) ce.appendChild(el("ul", { class: "small loglist" }, log.map(function (x) {
-      return el("li", {}, [el("span", { class: "num", text: x.d }), " " + ({ donate: "기부", use: "사용", adjust: "조정" })[x.k] + " " + x.n + "장" + (x.m ? " · " + x.m : ""),
+      return el("li", {}, [el("span", { class: "num", text: x.d }), " " + certLabel(x) + (x.m ? " · " + x.m : ""),
         el("button", { type: "button", class: "link small", text: "지우기", onclick: function () { S.settings.certLog = S.settings.certLog.filter(function (y) { return y.id !== x.id; }); saveSettings().then(renderStats); } })]);
     })));
 
     v.appendChild(el("div", { class: "stat-grid" }, [medal, yb, af, ce]));
   }
   function stat(k, val, s) { return el("div", { class: "stat" }, [el("span", { class: "k", text: k }), el("span", { class: "v num", text: val }), s ? el("span", { class: "s", text: s }) : null]); }
+  function certDelta(x) { return x.k === "plus" ? Math.abs(x.n) : x.k === "adjust" ? x.n : -Math.abs(x.n); }   // "adjust" = older signed entries
+  function certLabel(x) {
+    var d = certDelta(x);
+    return ({ donate: "기부", use: "사용", plus: "더하기", minus: "빼기", adjust: "조정" })[x.k] + " " + (d > 0 ? "+" : "−") + Math.abs(d) + "장";
+  }
   function certHolding() {
     var n = C.donations(S.days, today()).length + (+S.settings.certBase || 0);
-    (S.settings.certLog || []).forEach(function (x) { n += x.k === "adjust" ? x.n : -x.n; });
+    (S.settings.certLog || []).forEach(function (x) { n += certDelta(x); });
     return n;
   }
 
