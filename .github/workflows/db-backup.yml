@@ -1,0 +1,87 @@
+name: db-backup
+
+# Daily off-site backup of the database (Supabase Free has no backups you can restore yourself).
+# What is saved: the app's tables (records are already end-to-end encrypted by each user's device),
+# the operator/watch tables, and the sign-in tables needed to give each record back to its owner.
+# The whole dump is encrypted again with BACKUP_PASSPHRASE before it leaves the runner, and kept as a
+# workflow artifact for 90 days. Without the passphrase the file is unreadable, even though the
+# repository is public. Logs show only row counts.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions), never typed in chat:
+#   SUPABASE_DB_URL     Session pooler connection string (Supabase → Connect → Session pooler)
+#   BACKUP_PASSPHRASE   a long random passphrase, also kept somewhere safe offline
+
+on:
+  schedule:
+    - cron: "17 19 * * *"   # every day 04:17 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: db-backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      KEY: ${{ secrets.BACKUP_PASSPHRASE }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check secrets
+        id: chk
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$KEY" ]; then
+            echo "Backup secrets are not set yet; nothing to do."; echo "ready=no" >> "$GITHUB_OUTPUT"
+          elif [ "${#KEY}" -lt 20 ]; then
+            echo "BACKUP_PASSPHRASE must be at least 20 characters."; exit 1
+          else echo "ready=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install the PostgreSQL 17 client
+        if: steps.chk.outputs.ready == 'yes'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump, encrypt, verify
+        if: steps.chk.outputs.ready == 'yes'
+        run: |
+          set -euo pipefail
+          umask 077
+          PG=/usr/lib/postgresql/17/bin
+          D=$(TZ=Asia/Seoul date +%Y%m%d-%H%M)
+          mkdir -p work && cd work
+          # app tables: structure + data
+          $PG/pg_dump "$DB_URL" --no-owner --no-privileges -n public -n watch -f app.sql
+          # sign-in tables: data only (the structure belongs to Supabase)
+          $PG/pg_dump "$DB_URL" --no-owner --no-privileges --data-only -t auth.users -t auth.identities -f auth.sql
+          tar czf backup.tgz app.sql auth.sql
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+              -o "../blood-diary-db-$D.tgz.gpg" backup.tgz 3<<<"$KEY"
+          # prove the file opens with the passphrase, then drop every plain copy
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 -d "../blood-diary-db-$D.tgz.gpg" 3<<<"$KEY" | tar tz
+          echo "rows:"; $PG/psql "$DB_URL" -At -c "select 'users='||(select count(*) from auth.users)||' vaults='||(select count(*) from public.vaults)||' docs='||(select count(*) from public.docs)"
+          cd .. && shred -u work/* && rmdir work
+          ls -l blood-diary-db-*.gpg
+          echo "FILE=$(ls blood-diary-db-*.gpg)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.chk.outputs.ready == 'yes'
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Tell the operator if the backup failed
+        if: failure()
+        run: |
+          gh issue create -R "$REPO" --title "⚠️ 서버 백업 실패 ($(TZ=Asia/Seoul date '+%Y-%m-%d'))" \
+            --body "@SeonYeopLee 오늘 서버 백업이 실패했어요. GitHub → Actions → db-backup 기록을 확인하세요. (연결 문자열이나 비밀번호가 바뀌었을 수 있어요.)"

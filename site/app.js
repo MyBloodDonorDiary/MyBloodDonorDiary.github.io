@@ -1481,6 +1481,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 9, date: "2026-12-14", items: [
+      "헌혈 예약 당일, '다녀왔어요'를 누르거나 그날 기록을 저장하면 예약 알림이 사라져요.",
+      "서버 고장에 대비해 서버 데이터를 매일 백업해요. 백업은 한 번 더 암호화해 90일만 보관해요."
+    ] },
     { id: 8, date: "2026-12-14", items: [
       "일기 화면 알림칸 아래에 '자동 보안 점검' 상태가 보여요. 화면을 열 때마다 서버의 보안 상태를 바로 확인해요.",
       "이 표시를 위해 개인정보는 보내지 않아요. 개인정보 처리방침에도 이 내용을 적었어요."
@@ -2254,7 +2258,13 @@ var Store = (function () {
     var b = $("banner"); if (!b) return;
     clear(b);
     var t = today();
-    var resv = C.reservations(S.days, C.addDays(t, -1));   // today's booking still shows until the day is over
+    // today's booking still shows until the day is over, unless today's donation has been written down
+    var resv = C.reservations(S.days, C.addDays(t, -1)).filter(function (r) {
+      if (r.date !== t) return true;
+      var d = r.rec.don || {}, rc = r.rec;
+      var written = d.done || d.dur || d.cert || d.device || Object.keys(rc.labs || {}).length || Object.keys(rc.after || {}).some(function (k) { return rc.after[k]; });
+      return !written;
+    });
     var ne = C.nextEligible(S.days, t);
     resv.forEach(function (r, idx) {
       var dd = C.diffDays(r.date, t), tm = r.rec.don.time || "";
@@ -2269,9 +2279,13 @@ var Store = (function () {
         el("span", { class: "k", text: dd === 1 ? "내일 헌혈 예약이 있어요" : dd === 0 ? "오늘 헌혈 예약" : "다가오는 헌혈 예약" }),
         el("span", { class: "v", text: fmtMD(r.date) + (tm ? " " + tm : "") + " · " + C.TYPES[r.type].label }),
         el("span", { class: "s", text: (r.rec.don.place || "장소 미정") + (dd === 0 ? " · 오늘" : " · D-" + dd) }),
-        dd === 0 ? el("p", { class: "small", text: "다녀오셨다면 그대로 두면 헌혈 기록이 됩니다. 못 갔다면 × 를 눌러 예약을 취소해 주세요." }) : null,
+        dd === 0 ? el("p", { class: "small", text: "다녀오셨다면 '다녀왔어요'를 누르거나 오늘 기록을 저장하면 이 알림이 사라져요. 못 갔다면 × 를 눌러 예약을 취소해 주세요." }) : null,
         soon ? el("ul", { class: "small notice-list" }, CAUTIONS.map(function (c) { return el("li", { text: c }); })) : null,
         el("div", { class: "row" }, [
+          dd === 0 ? el("button", { type: "button", class: "btn small primary", text: "다녀왔어요", onclick: async function () {
+            var rc = clone(r.rec); rc.don.done = 1;
+            try { await saveDay(rc); toast("오늘 헌혈로 기록했어요. 수고하셨어요!"); refresh(true); } catch (e) { toast("저장하지 못했어요. 다시 해 주세요."); }
+          } }) : null,
           el("button", { type: "button", class: "btn small", text: "캘린더에 추가", onclick: function () { openCalendar(r); } }),
           ne && dd > 0 && r.date < (r.type === "plasma" ? ne.plasma : C.TYPES[r.type].comp ? ne.comp : ne.whole) ? el("span", { class: "warn small", text: "아직 헌혈 가능일 전이에요" }) : null
         ])
@@ -2791,6 +2805,10 @@ var Store = (function () {
     }
     if (D.don && D.date > today() && D.don.device) delete D.don.device;
     var rec = clone(D);
+    if (rec.don) {
+      if (rec.date > today()) { rec.don.resv = 1; delete rec.don.done; }      // booked ahead: shown as a reservation
+      else if (rec.date === today()) rec.don.done = 1;                         // written on the day: it happened, no reminder card
+    }
     var removed = rec._removed || [];
     delete rec._removed; delete rec._added;
     delete rec.vit.place;   // no longer asked
