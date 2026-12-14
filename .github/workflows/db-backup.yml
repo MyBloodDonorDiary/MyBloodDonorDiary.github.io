@@ -8,8 +8,9 @@ name: db-backup
 # repository is public. Logs show only row counts.
 #
 # Needs two repository secrets (Settings → Secrets and variables → Actions), never typed in chat:
-#   SUPABASE_DB_URL     Session pooler connection string (Supabase → Connect → Session pooler)
-#   BACKUP_PASSPHRASE   a long random passphrase, also kept somewhere safe offline
+#   SUPABASE_DB_PASSWORD  the database password (Supabase → Database → Settings → Reset database password)
+#                         (or SUPABASE_DB_URL, a full Session pooler connection string, instead)
+#   BACKUP_PASSPHRASE     a long passphrase, also kept somewhere safe offline
 
 on:
   schedule:
@@ -29,6 +30,7 @@ jobs:
     timeout-minutes: 15
     env:
       DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      DB_PW: ${{ secrets.SUPABASE_DB_PASSWORD }}
       KEY: ${{ secrets.BACKUP_PASSPHRASE }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -36,6 +38,15 @@ jobs:
       - name: Check secrets
         id: chk
         run: |
+          if [ -z "$DB_URL" ] && [ -n "$DB_PW" ]; then
+            # build the Session pooler address for this project (Tokyo); the password is URL-encoded
+            PWE=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["DB_PW"],safe=""))')
+            for h in aws-1-ap-northeast-1 aws-0-ap-northeast-1; do
+              U="postgresql://postgres.jnipwaxqsignewdrqxhp:$PWE@$h.pooler.supabase.com:5432/postgres?sslmode=require"
+              if timeout 20 psql "$U" -Atc "select 1" >/dev/null 2>&1; then echo "::add-mask::$U"; echo "DB_URL=$U" >> "$GITHUB_ENV"; DB_URL=$U; echo "pooler: $h"; break; fi
+            done
+            [ -n "$DB_URL" ] || { echo "Could not sign in to the database with SUPABASE_DB_PASSWORD."; exit 1; }
+          fi
           if [ -z "$DB_URL" ] || [ -z "$KEY" ]; then
             echo "Backup secrets are not set yet; nothing to do."; echo "ready=no" >> "$GITHUB_OUTPUT"
           elif [ "${#KEY}" -lt 20 ]; then
