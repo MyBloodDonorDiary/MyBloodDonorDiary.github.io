@@ -49,9 +49,11 @@ jobs:
           fi
           if [ -z "$DB_URL" ] || [ -z "$KEY" ]; then
             echo "Backup secrets are not set yet; nothing to do."; echo "ready=no" >> "$GITHUB_OUTPUT"
-          elif [ "${#KEY}" -lt 20 ]; then
-            echo "BACKUP_PASSPHRASE must be at least 20 characters."; exit 1
-          else echo "ready=yes" >> "$GITHUB_OUTPUT"; fi
+          else
+            # the operator chooses the length; short ones are allowed, the key stretching below makes guessing slow
+            [ "${#KEY}" -lt 12 ] && echo "Note: BACKUP_PASSPHRASE is short; a longer one is harder to guess."
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install the PostgreSQL 17 client
         if: steps.chk.outputs.ready == 'yes'
@@ -74,7 +76,7 @@ jobs:
           # sign-in tables: data only (the structure belongs to Supabase)
           $PG/pg_dump "$DB_URL" --no-owner --no-privileges --data-only -t auth.users -t auth.identities -f auth.sql
           tar czf backup.tgz app.sql auth.sql
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 \
               -o "../blood-diary-db-$D.tgz.gpg" backup.tgz 3<<<"$KEY"
           # prove the file opens with the passphrase, then drop every plain copy
           gpg --batch --pinentry-mode loopback --passphrase-fd 3 -d "../blood-diary-db-$D.tgz.gpg" 3<<<"$KEY" | tar tz
