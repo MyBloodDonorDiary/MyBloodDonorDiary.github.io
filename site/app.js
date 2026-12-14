@@ -1028,7 +1028,16 @@ var Store = (function () {
       if (r.ok) await kvSet("startCounted", 1);
     } catch (e) {}
   }
-  return { clearDocs: clearDocs, countLocalStart: countLocalStart, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
+  // public status of the hourly security check: a time and one word, nothing about the person asking
+  async function securityStatus() {
+    if (SANDBOX) return null;
+    var r = await timedFetch(SB.url + "/rest/v1/rpc/security_status", { method: "POST",
+      headers: { apikey: SB.key, "Content-Type": "application/json" }, body: "{}" }, 8000);
+    if (!r.ok) return null;
+    var j = await r.json();
+    return j && typeof j === "object" && /^(ok|late|review)$/.test(j.state || "") ? { at: j.checked_at || null, state: j.state } : null;
+  }
+  return { clearDocs: clearDocs, countLocalStart: countLocalStart, securityStatus: securityStatus, openKV: openKV, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, kvClearAll: kvClearAll,
            LocalBackend: LocalBackend, SupaBackend: SupaBackend, Auth: Auth, SB: SB, hasIDB: function () { return !!idb; },
            sandbox: SANDBOX,
            // test page guard: only on a device where the real diary is marked as an operator's, and test records last 24 hours
@@ -1472,6 +1481,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 8, date: "2026-12-14", items: [
+      "일기 화면 알림칸 아래에 '자동 보안 점검' 상태가 보여요. 화면을 열 때마다 서버의 보안 상태를 바로 확인해요.",
+      "이 표시를 위해 개인정보는 보내지 않아요. 개인정보 처리방침에도 이 내용을 적었어요."
+    ] },
     { id: 7, date: "2026-12-14", items: [
       "헌혈증서 관리에서 '더하기(+)'와 '빼기(−)'를 따로 고를 수 있어요. 받은 증서나 빠진 증서를 쉽게 맞출 수 있어요."
     ] },
@@ -2214,7 +2227,30 @@ var Store = (function () {
     "전날 밤 충분히 자기", "전날 과음·기름진 음식 피하기", "당일 식사하고 물 충분히 마시기",
     "신분증 챙기기", "복용 중인 약 확인 (금지약물 검색)", "전자문진 미리 하기 (3일간 유효)"
   ];
-  function renderBanner() {
+  function renderBanner() { renderBannerBody(); secLine(); }
+  /* a quiet line under the notices: the hourly security check is running (for everyone, no personal data involved) */
+  function secLine() {
+    var b = $("banner"); if (!b) return;
+    var old = $("secline"); if (old) old.remove();
+    var line = el("div", { id: "secline", class: "secline" }); b.appendChild(line);
+    function paint(st) {
+      clear(line);
+      if (!st) { line.remove(); return; }
+      var cls = st.state === "ok" ? "ok" : st.state === "late" ? "late" : "review";
+      var word = st.state === "ok" ? "정상" : st.state === "late" ? "점검이 잠시 늦어지고 있어요" : "운영자가 확인하고 있어요";
+      line.className = "secline " + cls;
+      line.appendChild(el("details", {}, [
+        el("summary", {}, [el("span", { class: "sl-ic", "aria-hidden": "true", text: "🛡️" }), el("span", { text: "자동 보안 점검 · " }), el("b", { text: word }),
+          st.state === "ok" ? el("span", { class: "sl-t", text: " · 실시간" }) : null]),
+        el("p", { class: "small", text: "이 화면을 열 때마다 서버의 보안 상태를 바로 확인해서 보여 줘요. 서버는 바뀌는 일을 그때그때 기록하고, 매시간 자동 점검과 매일 바깥에서 실제로 공격해 보는 점검도 함께 해요. 누군가 접근 규칙이나 운영자 목록을 바꾸려 하면 운영자에게 알림이 가요." }),
+        el("p", { class: "fine", text: "기록 내용은 이 기기에서 암호화되어 있어서 점검 중에도, 운영자도 볼 수 없어요. 이 표시를 위해 개인정보를 보내지 않아요." })
+      ]));
+    }
+    var c = S.secStatus;
+    if (c && Date.now() - c.got < 60000) { paint(c.v); return; }   // live: asked again after a minute
+    Store.securityStatus().then(function (v) { S.secStatus = { got: Date.now(), v: v }; if ($("secline") === line) paint(v); }).catch(function () { line.remove(); });
+  }
+  function renderBannerBody() {
     var b = $("banner"); if (!b) return;
     clear(b);
     var t = today();

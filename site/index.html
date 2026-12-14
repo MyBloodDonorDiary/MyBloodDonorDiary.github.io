@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-XSzcFspM0tVtKG+aYidMPaECACsJaT6JH8wNZqIxWHg='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-2APNHyUtudoVY219iOaXA6Am1IctimBp6MUEDUul9yw='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -60,6 +60,15 @@ body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 
 .sandboxbar { margin: 0; border-radius: 0; background: #6b3fa0; color: #fff; padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
 .sandboxbar .row { gap: 6px; }
 .sandboxbar .btn { background: #fff; color: #3b2160; }
+.secline { grid-column: 1 / -1; margin-top: 4px; font-size: 0.84rem; color: var(--ink-2); }
+.secline summary > span, .secline summary > b { white-space: nowrap; }
+.secline summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 10px; border-radius: 999px; background: var(--surface-2); width: fit-content; max-width: 100%; }
+.secline summary::-webkit-details-marker { display: none; }
+.secline.ok b { color: var(--good); }
+.secline.late b, .secline.review b { color: var(--warn); }
+.secline .sl-t { color: var(--ink-2); }
+.secline details[open] summary { margin-bottom: 6px; }
+.secline details > p { margin: 4px 10px; }
 .op-sys { gap: 6px; }
 .op-stat { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 9px; background: var(--surface-2); }
 .op-stat .fine { grid-column: 2 / 4; }
@@ -632,6 +641,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </noscript>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=3ddac409fe" defer></script>
+<script src="app.js?v=786c5591fd" defer></script>
 </body>
 </html>
