@@ -935,6 +935,14 @@ var Store = (function () {
     var self = this;
     return this.serial("vault", function () { return self.req("DELETE", "vaults?" + self.q()); });
   };
+  // lost recovery code: remove every record of this account and the vault, so a new vault can be made
+  SupaBackend.prototype.wipeAll = function () {
+    var self = this;
+    return this.serial("vault", async function () {
+      await self.req("DELETE", "docs?" + self.q());
+      await self.req("DELETE", "vaults?" + self.q());
+    });
+  };
   SupaBackend.prototype.first = function (col) {
     okCol(col);
     return this.req("GET", "docs?select=id,body&" + this.q() + "&col=eq." + col + "&order=id&limit=1").then(function (r) { return Array.isArray(r) && r[0] ? r[0] : null; });
@@ -1453,11 +1461,40 @@ var Store = (function () {
       el("p", { class: "muted small", text: "다른 기기에서 쓰던 기록이 있습니다. 복구 코드를 넣으면 이 기기에서도 볼 수 있습니다." }),
       el("div", { class: "field" }, [el("label", { for: "rc", text: "복구 코드" }), el("input", { id: "rc", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "email", lang: "en", placeholder: "XXXX-XXXX-XXXX", class: "codein" })]),
       errLine("ec"),
-      el("button", { class: "btn primary block", type: "submit", text: "확인" })
+      el("button", { class: "btn primary block", type: "submit", text: "확인" }),
+      el("button", { class: "link small", type: "button", text: "복구 코드를 잃어버렸어요", onclick: screenLostCode })
     ]));
     var rc = $("rc"); rc.addEventListener("input", function () { var v = C.toQwerty(rc.value); if (v !== rc.value) rc.value = v; });
   }
 
+  /* no recovery code on a new device: where to look first, and only then a clean restart */
+  function screenLostCode() {
+    var ok = el("input", { type: "text", id: "lc-type", autocomplete: "off" });
+    var go = el("button", { class: "btn danger block", type: "button", text: "예전 기록을 지우고 새로 시작", onclick: function (e) {
+      if (ok.value.replace(/\s/g, "") !== "새로시작") { setErr("elc", "아래 칸에 '새로 시작'을 똑같이 적어 주세요."); return; }
+      armed(e.currentTarget, "한 번 더 누르면 지워요. 되돌릴 수 없어요", async function () {
+        busy(go, true, "지우는 중…");
+        try { await S.backend.wipeAll(); toast("예전 기록을 지웠어요. 새 PIN과 새 복구 코드를 만들어 주세요.", 4500); screenSetup(1, {}); }
+        catch (err) { busy(go, false); setErr("elc", "지우지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요."); }
+      });
+    } });
+    showLock(el("div", { class: "stack" }, [
+      el("h1", { text: "복구 코드를 잃어버렸나요?" }),
+      el("p", { class: "muted small", text: "기록은 이용자 기기에서 암호화돼 있어서, 복구 코드 없이는 운영자를 포함해 누구도 열 수 없어요. 먼저 아래를 찾아보세요." }),
+      el("ul", { class: "small notice-list" }, [
+        "예전 휴대폰이나 PC가 있다면: 그 기기에서 PIN으로 열고 설정 → 복구 코드 보기",
+        "갤러리·Google 포토의 캡처 사진, 메모 앱, 카카오톡 나와의 채팅, 비밀번호 관리 앱",
+        "백업 파일이 있다면: 새로 시작한 뒤 설정 → 백업과 내보내기에서 불러오면 기록이 돌아와요"
+      ].map(function (t) { return el("li", { text: t }); })),
+      el("button", { class: "btn primary block", type: "button", text: "복구 코드 넣으러 돌아가기", onclick: screenConnectCode }),
+      el("div", { class: "stack danger-zone" }, [
+        el("p", { class: "small strong", text: "끝내 찾을 수 없다면" }),
+        el("p", { class: "small", text: "이 계정으로 서버에 저장된 모든 기록과 사진을 지우고, 새 PIN과 새 복구 코드로 처음부터 시작해요. 지운 기록은 되돌릴 수 없어요. 계정과 로그인은 그대로예요. 예전 기기가 아직 로그인돼 있다면 그 기기에서 먼저 로그아웃해 주세요." }),
+        el("div", { class: "field" }, [el("label", { for: "lc-type", text: "확인을 위해 '새로 시작'이라고 적어 주세요" }), ok]),
+        errLine("elc"), go
+      ])
+    ]));
+  }
   async function finishConnect(ctx) {
     var raw = ctx.raw;
     if (!pending.raw || pending.raw !== raw) { screenConnect(); return; }
@@ -1481,6 +1518,9 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 10, date: "2026-12-19", items: [
+      "새 기기에서 복구 코드를 잃어버렸을 때를 위한 안내를 넣었어요. 코드를 찾는 곳을 알려 드리고, 끝내 없으면 예전 기록을 지우고 새로 시작할 수 있어요."
+    ] },
     { id: 9, date: "2026-12-14", items: [
       "헌혈 예약 당일, '다녀왔어요'를 누르거나 그날 기록을 저장하면 예약 알림이 사라져요.",
       "서버 고장에 대비해 서버 데이터를 매일 백업해요. 백업은 한 번 더 암호화해 90일만 보관해요."
