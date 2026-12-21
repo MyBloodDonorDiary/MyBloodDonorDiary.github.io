@@ -10,7 +10,11 @@ name: db-backup
 # Needs two repository secrets (Settings → Secrets and variables → Actions), never typed in chat:
 #   SUPABASE_DB_PASSWORD  the database password (Supabase → Database → Settings → Reset database password)
 #                         (or SUPABASE_DB_URL, a full Session pooler connection string, instead)
-#   BACKUP_PASSPHRASE     a long passphrase, also kept somewhere safe offline
+#   BACKUP_PASSPHRASE     the operator's own passphrase (any length), also kept somewhere safe offline
+#   BACKUP_KEY            a long random key (40+ characters), also kept offline. The file is locked with
+#                         BACKUP_KEY + BACKUP_PASSPHRASE together, because in a public repository any
+#                         GitHub user can download the artifact and try passphrases offline; with the long
+#                         key added, guessing is hopeless even when the passphrase is short.
 
 on:
   schedule:
@@ -31,7 +35,8 @@ jobs:
     env:
       DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       DB_PW: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      KEY: ${{ secrets.BACKUP_PASSPHRASE }}
+      PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+      BKEY: ${{ secrets.BACKUP_KEY }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
     steps:
@@ -47,7 +52,7 @@ jobs:
             done
             [ -n "$DB_URL" ] || { echo "Could not sign in to the database with SUPABASE_DB_PASSWORD."; exit 1; }
           fi
-          if [ -z "$DB_URL" ] || [ -z "$KEY" ]; then
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
             echo "Backup secrets are not set yet; nothing to do."; echo "ready=no" >> "$GITHUB_OUTPUT"
           else
             # the operator chooses the length; short ones are allowed, the key stretching below makes guessing slow
@@ -68,6 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if [ "${#BKEY}" -ge 32 ]; then KEY="$BKEY$PASS"; echo "lock: BACKUP_KEY + BACKUP_PASSPHRASE"
+          else KEY="$PASS"; echo "::warning::BACKUP_KEY is missing or short: the file is locked with BACKUP_PASSPHRASE alone"; fi
           PG=/usr/lib/postgresql/17/bin
           D=$(TZ=Asia/Seoul date +%Y%m%d-%H%M)
           mkdir -p work && cd work

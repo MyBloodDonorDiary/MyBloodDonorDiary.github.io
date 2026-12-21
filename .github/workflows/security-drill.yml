@@ -97,7 +97,8 @@ jobs:
           grep -qE 'service_role|sb_secret_|GOCSPX-' site.html && leak=1
           [ "$leak" = 0 ] && rec "사이트 코드에서 비밀키 찾기" "막힘" "없음 (공개 키만 있음)" || rec "사이트 코드에서 비밀키 찾기" "뚫림!" "비밀키 흔적"
           grep -qi 'http-equiv="Content-Security-Policy"' site.html && rec "보안 정책(CSP)" "있음" "외부 스크립트 차단" || rec "보안 정책(CSP)" "없음" "-"
-          if grep -qiE '^(x-frame-options|content-security-policy):' site.h; then rec "다른 사이트에 몰래 끼워 넣기" "막힘" "서버 헤더"; else rec "다른 사이트에 몰래 끼워 넣기" "확인 필요" "GitHub Pages는 막는 헤더를 못 붙임 → 화면 코드로 막는지 따로 확인"; fi
+          appjs=$(grep -o 'src="app\.js[^"]*"' site.html | head -1 | sed 's/src="//;s/"//'); curl -s --max-time 20 "$SITE/$appjs" -o app.js
+          if grep -qiE '^(x-frame-options|content-security-policy):' site.h || grep -q 'window.top !== window.self' app.js; then rec "다른 사이트에 몰래 끼워 넣기" "막힘" "앱이 남의 화면 안에서는 열리지 않음"; else rec "다른 사이트에 몰래 끼워 넣기" "확인 필요" "GitHub Pages는 막는 헤더를 못 붙임 → 화면 코드로 막는지 따로 확인"; fi
 
           # ===== 8. [모의] 고강도: 토큰 위조·스키마 바꿔치기·필터 주입·인증 우회·실시간 엿듣기 =====
           b64() { printf '%s' "$1" | base64 -w0 | tr '+/' '-_' | tr -d '='; }
@@ -137,8 +138,8 @@ jobs:
             c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/$f" -d '{"seconds":5,"setting_name":"role","filename":"/etc/passwd","dirname":"/"}')
             [ "$c" -ge 400 ] && rec "DB 내장 함수 호출: $f" "막힘" "HTTP $c" || rec "DB 내장 함수 호출: $f" "뚫림!" "HTTP $c"
           done
-          head -c 3000000 /dev/zero | tr '\0' 'A' > big.txt
-          c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/security_report" --data-binary "{\"p_since\":\"$(cat big.txt)\"}")
+          { printf '{"p_since":"'; head -c 3000000 /dev/zero | tr '\0' 'A'; printf '"}'; } > big.json
+          c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/security_report" --data-binary @big.json)
           rec "3MB 쓰레기 값 폭탄" "$([ "$c" -ge 400 ] && echo 막힘 || echo '받아짐(확인)')" "HTTP $c"
           t0=$(date +%s%N); ok=0; lim=0
           for i in $(seq 1 40); do c=$(code "${H[@]}" -X POST "$SB/rest/v1/rpc/security_status" -d '{}'); [ "$c" = 200 ] && ok=$((ok+1)); [ "$c" = 429 ] && lim=$((lim+1)); done
@@ -161,7 +162,9 @@ jobs:
           rl=0; for i in $(seq 1 35); do c=$(code "${H[@]}" -X POST "$SB/auth/v1/token?grant_type=refresh_token" -d "{\"refresh_token\":\"drill$i\"}"); [ "$c" = 429 ] && rl=$((rl+1)); done
           [ "$rl" -gt 0 ] && rec "로그인 토큰 35번 연속 대입" "막힘" "${rl}번째부터 속도 제한(429)" || rec "로그인 토큰 35번 연속 대입" "막힘" "전부 거절(토큰 길이상 대입 불가)"
           loc=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 "$SB/auth/v1/authorize?provider=google&redirect_to=https%3A%2F%2Fevil.example%2Fsteal")
-          case "$loc" in *evil.example*) rec "로그인 후 가짜 사이트로 돌리기" "확인 필요" "주소에 그대로 남음";; *) rec "로그인 후 가짜 사이트로 돌리기" "막힘" "허용 목록 밖 주소 제거";; esac
+          host=$(printf '%s' "$loc" | sed -E 's#^https?://([^/?]+).*#\1#'); ru=$(printf '%s' "$loc" | grep -o 'redirect_uri=[^&]*' | head -1)
+          case "$host|$ru" in accounts.google.com\|*supabase.co*) rec "로그인 후 가짜 사이트로 돌리기" "막힘" "Google은 우리 서버로만 돌려보냄, 가짜 주소는 허용 목록에서 걸러짐";;
+            *) rec "로그인 후 가짜 사이트로 돌리기" "확인 필요" "이동 주소: $host";; esac
 
           cat > rt.mjs <<'JS'
           const [sb, k] = process.argv.slice(2);
