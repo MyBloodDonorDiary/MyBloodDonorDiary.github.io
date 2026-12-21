@@ -1406,10 +1406,16 @@ var Store = (function () {
         var a = $("p1").value, b = $("p2").value;
         if (badPin(a)) return setErr("e1", "같은 숫자 반복(111111)이나 연속 숫자(123456)는 쓸 수 없습니다.");
         if (a !== b) return setErr("e1", "두 PIN이 다릅니다.");
+        if (ctx.connect) {   // the account already has its nickname and recovery code: only this device's PIN is needed
+          var sb1 = this.querySelector("button[type=submit]"); busy(sb1, true, "연결 중…");
+          finishConnect({ pin: a, connect: true, raw: ctx.raw }).catch(function () { busy(sb1, false); setErr("e1", "연결하지 못했습니다. 다시 시도해 주세요."); });
+          return;
+        }
         screenSetup(2, { pin: a, connect: ctx.connect, raw: ctx.raw, nick: nick.value.trim().slice(0, 12) });
       } }, [
         el("h1", { text: ctx.connect ? "이 기기 PIN 정하기" : "시작하기" }),
-        el("div", { class: "field" }, [el("label", { for: "nick", text: "닉네임" }), nick, el("span", { class: "fine", text: "첫 화면에 '○○님의 헌혈 일기'로 표시됩니다. 비워 둬도 됩니다." })]),
+        ctx.connect ? el("p", { class: "muted small", text: "닉네임·기록·설정은 계정에서 그대로 가져와요. PIN만 이 기기에서 한 번 정해 주세요. 다른 기기와 같은 PIN을 써도 돼요." }) : null,
+        ctx.connect ? null : el("div", { class: "field" }, [el("label", { for: "nick", text: "닉네임" }), nick, el("span", { class: "fine", text: "첫 화면에 '○○님의 헌혈 일기'로 표시됩니다. 비워 둬도 됩니다." })]),
       ].concat(pinPair("p1", "잠금 PIN 6자리", "p2", "PIN 한 번 더")).concat([errLine("e1"),
         el("button", { class: "btn primary block", type: "submit", text: "다음" }),
         el("p", { class: "fine", text: storageNote() })
@@ -1469,9 +1475,9 @@ var Store = (function () {
     if (existing && existing.wrapR) { C.wipe(raw); screenConnect(); return; }
     if (existing) { C.wipe(raw); screenOffline("서버에 알 수 없는 형식의 금고가 있어 새로 만들지 않았습니다. 앱을 새로고침해 최신 버전으로 열어 주세요."); return; }
     var local = {
-      v: 2, q: ctx.q, nick: ctx.nick || "", newsSeen: latestNews(),
+      v: 2, q: ctx.q || null, nick: ctx.nick || "", nickAsked: 1, newsSeen: latestNews(),
       wrapP: await C.makeLocalWrap(dk, ctx.pin, raw, "pin"),
-      wrapQ: await C.makeLocalWrap(dk, ctx.a, raw, "answer"),
+      wrapQ: ctx.a ? await C.makeLocalWrap(dk, ctx.a, raw, "answer") : null,
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
     };
     try { await S.backend.createVault({ v: 2, wrapR: wrapR, created: Date.now() }); }
@@ -1561,9 +1567,9 @@ var Store = (function () {
     clearTimeout(pending.timer); pending.raw = null; pending.back = null;
     var dk = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     var local = {
-      v: 2, q: ctx.q, nick: ctx.nick || "", newsSeen: latestNews(),
+      v: 2, q: ctx.q || null, nick: ctx.nick || "", nickAsked: 1, newsSeen: latestNews(),   // the nickname comes with the account settings
       wrapP: await C.makeLocalWrap(dk, ctx.pin, raw, "pin"),
-      wrapQ: await C.makeLocalWrap(dk, ctx.a, raw, "answer"),
+      wrapQ: ctx.a ? await C.makeLocalWrap(dk, ctx.a, raw, "answer") : null,
       fails: 0, waitLeft: 0, mode: S.mode, uid: S.mode === "cloud" ? S.backend.uid : null, autoLock: 0
     };
     await Store.kvSet("deviceKey", dk);
@@ -1578,6 +1584,9 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 14, date: "2026-12-21", items: [
+      "새 기기를 연결할 때 PIN만 정하면 돼요. 닉네임·기록·설정은 계정에서 그대로 가져와요."
+    ] },
     { id: 13, date: "2026-12-21", items: [
       "새 복구 코드는 우리말 단어 4개예요(예: 사과 바다 구름 연필). 띄어쓰기 없이 넣어도 돼요.",
       "예전 영문·숫자 코드도 그대로 쓸 수 있어요. 설정 → 복구 코드 보기에서 '새로 만들기'를 누르면 단어 코드로 바꿀 수 있어요."
