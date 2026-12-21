@@ -1174,6 +1174,16 @@ var Store = (function () {
   function fmtMD(s) { var d = C.parseYmd(s); return (d.getMonth() + 1) + "월 " + d.getDate() + "일(" + DOW[d.getDay()] + ")"; }
   function fmtNum(v, dec) { return (+v).toFixed(dec); }
   function newId() { var r = C.rand(16), s = ""; for (var i = 0; i < 16; i++) s += (r[i] < 16 ? "0" : "") + r[i].toString(16); return s; }
+  function maskEmail(e) { e = String(e || ""); var i = e.indexOf("@"); if (i < 1) return ""; var n = e.slice(0, i); return n.slice(0, 2) + "*".repeat(Math.max(n.length - 2, 2)) + e.slice(i); }
+  function accountLine() {   // which Google account this device is signed in with, partly hidden
+    var em = Store.Auth.session && Store.Auth.session.email;
+    return em ? el("p", { class: "small muted", text: "로그인한 Google 계정: " + maskEmail(em) }) : null;
+  }
+  async function switchAccount() {
+    try { await Store.Auth.signOut(); await Store.kvClearAll(); } catch (e) {}
+    try { endSession(); } catch (e) {}
+    boot();
+  }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   var toastT = null;
   function toast(msg, ms) {
@@ -1462,7 +1472,9 @@ var Store = (function () {
       el("div", { class: "field" }, [el("label", { for: "rc", text: "복구 코드" }), el("input", { id: "rc", type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", inputmode: "email", lang: "en", placeholder: "XXXX-XXXX-XXXX", class: "codein" })]),
       errLine("ec"),
       el("button", { class: "btn primary block", type: "submit", text: "확인" }),
-      el("button", { class: "link small", type: "button", text: "복구 코드를 잃어버렸어요", onclick: screenLostCode })
+      el("button", { class: "link small", type: "button", text: "복구 코드를 잃어버렸어요", onclick: screenLostCode }),
+      accountLine(),
+      el("button", { class: "link small", type: "button", text: "다른 Google 계정으로 로그인", onclick: switchAccount })
     ]));
     var rc = $("rc"); rc.addEventListener("input", function () { var v = C.toQwerty(rc.value); if (v !== rc.value) rc.value = v; });
   }
@@ -1489,6 +1501,7 @@ var Store = (function () {
       el("button", { class: "btn primary block", type: "button", text: "복구 코드 넣으러 돌아가기", onclick: screenConnectCode }),
       el("div", { class: "stack danger-zone" }, [
         el("p", { class: "small strong", text: "끝내 찾을 수 없다면" }),
+        accountLine(),
         el("p", { class: "small", text: "이 계정으로 서버에 저장된 모든 기록과 사진을 지우고, 새 PIN과 새 복구 코드로 처음부터 시작해요. 지운 기록은 되돌릴 수 없어요. 계정과 로그인은 그대로예요. 예전 기기가 아직 로그인돼 있다면 그 기기에서 먼저 로그아웃해 주세요." }),
         el("div", { class: "field" }, [el("label", { for: "lc-type", text: "확인을 위해 '새로 시작'이라고 적어 주세요" }), ok]),
         errLine("elc"), go
@@ -1518,6 +1531,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 11, date: "2026-12-21", items: [
+      "설정 맨 위에 지금 로그인한 Google 계정(일부 가림)과 '로그아웃 · 다른 계정으로' 버튼이 생겼어요.",
+      "새 기기 연결 화면에서도 어떤 계정으로 들어왔는지 보이고, 다른 Google 계정으로 바꿀 수 있어요."
+    ] },
     { id: 10, date: "2026-12-19", items: [
       "새 기기에서 복구 코드를 잃어버렸을 때를 위한 안내를 넣었어요. 코드를 찾는 곳을 알려 드리고, 끝내 없으면 예전 기록을 지우고 새로 시작할 수 있어요."
     ] },
@@ -3873,6 +3890,12 @@ var Store = (function () {
   function renderSettings() {
     var v = clear($("view"));
     var st = S.settings;
+    if (S.mode === "cloud" && Store.Auth.session) {
+      v.appendChild(el("section", { class: "panel row between wrap" }, [
+        accountLine(),
+        el("button", { class: "btn small", type: "button", text: "로그아웃 · 다른 계정으로", onclick: function (e) { armed(e.currentTarget, "한 번 더 누르면 로그아웃", wipeDevice); } })
+      ]));
+    }
 
     /* profile: hidden once filled; editing needs the PIN */
     var prof;
