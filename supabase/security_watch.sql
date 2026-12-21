@@ -193,3 +193,10 @@ alter table watch.data_daily add column if not exists est boolean not null defau
 -- 2026-12-08: Edge Function unlock-pepper retired (returns 410, reads no secret); client code removed. Daily outside check: .github/workflows/security-drill.yml (05:41 KST).
 -- 2026-12-08: finished drills are kept as kind 'drilllog' (not alerts); operator_security() returns them as 'drills' (14 days).
 -- 2026-12-14: public.security_status() (anon+authenticated): live state ok/review; runs the check itself when the hourly one is >3h late.
+
+-- ===== 2026-12-21 [보안 훈련 4] 내부 시험 후 정리 =====
+-- anon/authenticated kept TRUNCATE/REFERENCES/TRIGGER/MAINTAIN on tables through postgres' default privileges
+revoke truncate, references, trigger, maintain on all tables in schema public from anon, authenticated;
+alter default privileges for role postgres in schema public revoke truncate, references, trigger, maintain on tables from anon, authenticated;
+-- watch.fingerprints() now also hashes pg_default_acl ('default_acl'),
+-- and watch.report() names it '새로 만드는 표·함수의 기본 권한이 바뀜'. Then: select watch.rebaseline();
