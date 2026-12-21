@@ -1532,6 +1532,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 12, date: "2026-12-21", items: [
+      "예전에 만든 계정 중 설정에서 복구 코드를 볼 수 없는 계정은 일기 화면에 안내가 떠요. 휴대폰을 바꾸기 전에 꼭 새 복구 코드를 만들어 적어 두세요.",
+      "Google 로그인 때 항상 계정을 고를 수 있어요."
+    ] },
     { id: 11, date: "2026-12-21", items: [
       "설정 맨 위에 지금 로그인한 Google 계정(일부 가림)과 '로그아웃 · 다른 계정으로' 버튼이 생겼어요.",
       "새 기기 연결 화면에서도 어떤 계정으로 들어왔는지 보이고, 다른 Google 계정으로 바꿀 수 있어요."
@@ -2289,7 +2293,18 @@ var Store = (function () {
     "전날 밤 충분히 자기", "전날 과음·기름진 음식 피하기", "당일 식사하고 물 충분히 마시기",
     "신분증 챙기기", "복용 중인 약 확인 (금지약물 검색)", "전자문진 미리 하기 (3일간 유효)"
   ];
-  function renderBanner() { renderBannerBody(); secLine(); }
+  function renderBanner() { renderBannerBody(); codeWarn(); secLine(); }
+  /* accounts made before recovery codes were kept in settings: nothing to show, so a lost phone would lock the diary for good */
+  function codeWarn() {
+    var b = $("banner"); if (!b || !S.settings || S.settings.rcode || Store.sandbox) return;
+    var old = $("codewarn"); if (old) old.remove();
+    b.appendChild(el("div", { id: "codewarn", class: "card codewarn" }, [
+      el("div", { class: "row between" }, [el("strong", { text: "⚠️ 복구 코드를 지금 새로 만들어 두세요" })]),
+      el("p", { class: "small", text: "이 계정은 복구 코드를 볼 수 있는 기능이 생기기 전에 만들어져서, 설정에서 코드를 볼 수 없어요. 처음 받은 코드를 적어 두지 않았다면 휴대폰을 바꾸거나 잃어버렸을 때 기록을 열 수 없어요." }),
+      el("p", { class: "small", text: "새로 만들면 설정 → 복구 코드 보기에서 언제든 다시 볼 수 있어요. 만든 코드는 캡처하거나 메모에 꼭 적어 두세요." }),
+      el("button", { class: "btn small primary", type: "button", text: "복구 코드 새로 만들기", onclick: newCode })
+    ]));
+  }
   /* a quiet line under the notices: the hourly security check is running (for everyone, no personal data involved) */
   function secLine() {
     var b = $("banner"); if (!b) return;
@@ -4206,7 +4221,7 @@ var Store = (function () {
       var wrapR = await C.wrapWith(C.normCode(code), C.CODE_ITER, raw, "recovery"); C.wipe(raw);
       var out = el("output", { class: "code", text: code });
       var save = el("button", { class: "btn primary", type: "button", text: "적어 두었어요. 이 코드로 바꾸기", onclick: async function () {
-        try { if (S.mode === "cloud") await S.backend.getVault(); await S.backend.replaceVault({ v: 2, wrapR: wrapR, created: Date.now() }); S.settings.rcode = code; saveSettings().catch(function () {}); closeModal(); toast("새 복구 코드로 바꿨습니다.", 5000); }
+        try { if (S.mode === "cloud") await S.backend.getVault(); await S.backend.replaceVault({ v: 2, wrapR: wrapR, created: Date.now() }); S.settings.rcode = code; try { var cw = $("codewarn"); if (cw) cw.remove(); } catch (x) {} saveSettings().catch(function () {}); closeModal(); toast("새 복구 코드로 바꿨습니다.", 5000); }
         catch (e) { toast("바꾸지 못했습니다"); }
       } });
       openModal("새 복구 코드", [el("p", { class: "small", text: "PIN과 찾기 질문 답을 모두 잊었을 때 쓰는 예비 열쇠입니다. 바꾸면 예전 코드는 더 이상 통하지 않고, 설정 → 복구 코드 보기에서 새 코드를 볼 수 있어요. 다만 예전에 저장한 백업 파일은 계속 예전 코드로 열리므로, 예전 코드가 새어 나갔다면 그 백업 파일도 지워 주세요." }),
