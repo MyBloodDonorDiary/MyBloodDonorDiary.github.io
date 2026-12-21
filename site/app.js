@@ -817,7 +817,8 @@ var Store = (function () {
       var challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       try { sessionStorage.setItem("sbPkce", verifier); } catch (e) { throw httpErr("no_storage"); }
       location.assign(SB.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(Auth.redirectUrl()) +
-        "&code_challenge=" + challenge + "&code_challenge_method=s256");
+        "&code_challenge=" + challenge + "&code_challenge_method=s256" +
+        "&prompt=select_account");   // always show Google's account chooser, so another account can be picked
     },
     // called once at boot: finishes a sign-in redirect if this page load is one
     handleRedirect: async function () {
