@@ -1122,6 +1122,7 @@ var Store = (function () {
   }));
   var LINKS = {
     emi: "https://emi.bloodinfo.net/login.do",
+    stock: "https://www.bloodinfo.net/knrcbs/bi/info/bldHoldSttus.do?mi=1046",
     promo: "https://www.bloodinfo.net/knrcbs/pr/promtn/progrsPromtnList.do?type=A&mi=1301",
     centerFinder: "https://www.bloodinfo.net/knrcbs/bh/hous/srchBldHousList.do?mi=1059",
     home: "https://www.bloodinfo.net/",
@@ -1297,7 +1298,7 @@ var Store = (function () {
     return svg;
   }
   var APP_NAME = "나의 헌혈 일기";
-  // my blood type, shown on the first screen and highlighted in the blood stock card (health info: needs the health consent)
+  // my blood type, shown on the first screen (health info: needs the health consent)
   function myAbo() { var st = S.settings || {}; return S.consentHealth && /^(A|B|O|AB)$/.test(st.abo || "") ? st.abo : ""; }
   function aboBadge() {
     var a = myAbo(); if (!a) return null;
@@ -1584,6 +1585,10 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 15, date: "2026-12-23", items: [
+      "대한적십자사 사이트가 12월 21일부터 자동으로 자료를 가져가는 서버 접속을 막아서, 일기 탭의 혈액 보유량 카드를 뺐어요.",
+      "대신 '혈액 보유량 ↗' 버튼을 누르면 적십자사 혈액보유현황 페이지가 바로 열려요."
+    ] },
     { id: 14, date: "2026-12-21", items: [
       "새 기기를 연결할 때 PIN만 정하면 돼요. 닉네임·기록·설정은 계정에서 그대로 가져와요."
     ] },
@@ -2325,10 +2330,10 @@ var Store = (function () {
       el("button", { class: "btn", type: "button", text: "금지약물 검색", onclick: openDrugs }),
       el("button", { class: "btn", type: "button", text: "헌혈의집 찾기", onclick: openCenters }),
       extLink(LINKS.promo, "프로모션 ↗", "btn"),
+      extLink(LINKS.stock, "혈액 보유량 ↗", "btn"),
       extLink(LINKS.emi, "전자문진 ↗", "btn")
     ]);
     v.appendChild(tools);
-    var stockSlot = el("div"); v.insertBefore(stockSlot, tools); bloodStock(stockSlot);
     v.appendChild(el("div", { class: "work" }, [
       el("div", { class: "panel" }, [
         el("div", { class: "cal-head" }, [
@@ -2970,49 +2975,6 @@ var Store = (function () {
     r.unshift(name); S.settings.recent = r.slice(0, 8);
     if (!allPlaces().some(function (p) { return p.n === name; })) (S.settings.custom = S.settings.custom || []).push({ n: name, r: "", a: "" });
     saveSettings().catch(function () {});
-  }
-  /* 혈액 보유현황: a daily snapshot of the Red Cross public page, built into the site at 12:00 KST (data/blood-stock.json) */
-  var STOCK = null;
-  function bloodStock(slot) {
-    var p = STOCK ? Promise.resolve(STOCK) : fetch("data/blood-stock.json", { cache: "no-cache" }).then(function (r) { if (!r.ok) throw 0; return r.json(); });
-    p.then(function (d) {
-      if (!d || !d.rbc || !d.rbc.total || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return;
-      STOCK = d;
-      var age = (Date.parse(today()) - Date.parse(d.date)) / 86400000;
-      if (age > 7) return;   // too old to be useful
-      var t = d.rbc.total, lv = String(t.level);
-      var cls = { "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[lv] || "blue";
-      var chips = ["A", "B", "O", "AB"].map(function (k) {
-        var x = d.rbc[k]; if (!x) return null;
-        return el("span", { class: "stk-chip" + (k === myAbo() ? " mine" : "") + " lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[x.level] || "blue") }, [el("b", { text: k }), " " + (+x.days).toFixed(1)]);
-      });
-      slot.appendChild(el("button", { class: "stock lv-" + cls, type: "button", "aria-label": "혈액 보유현황 자세히", onclick: function () { stockDialog(d); } }, [
-        el("span", { class: "stk-head" }, [el("span", { class: "small strong", text: "혈액 보유량" }), el("span", { class: "fine", text: fmtMD(d.date) + " 기준" })]),
-        el("span", { class: "stk-main" }, [el("b", { class: "num", text: (+t.days).toFixed(1) + "일분" }), el("span", { class: "stk-lv", text: lv })]),
-        el("span", { class: "stk-chips" }, chips)
-      ]));
-    }).catch(function () {});
-  }
-  function lvClass(lv) { return "lv-" + ({ "적정": "ok", "관심": "blue", "주의": "yellow", "경계": "orange", "심각": "red" }[lv] || "blue"); }
-  function stockDialog(d) {
-    var rows = ["total", "A", "B", "O", "AB"].map(function (k) {
-      var x = d.rbc[k] || {};
-      return el("tr", { class: k === myAbo() ? "mine" : "" }, [el("th", { text: k === "total" ? "합계" : k + "형" + (k === myAbo() ? " (나)" : "") }),
-        el("td", {}, [el("span", { class: "stk-lv " + lvClass(x.level), text: (+x.days || 0).toFixed(1) + "일 · " + (x.level || "") })]),
-        el("td", { class: "num", text: (+x.stock || 0).toLocaleString("ko-KR") }), el("td", { class: "num", text: (+x.need || 0).toLocaleString("ko-KR") })]);
-    });
-    openModal("혈액 보유현황", [
-      el("p", { class: "small", text: d.date.replace(/-/g, ".") + " 0시 기준 · 적혈구제제 · 단위 Unit" }),
-      myAbo() && S.settings.rhneg ? el("p", { class: "fine", text: "Rh 음성 혈액은 따로 공개되지 않아 ABO 혈액형 기준으로 보여 드려요." }) : null,
-      el("div", { class: "tbl-wrap" }, [el("table", { class: "tbl stk-tbl" }, [el("thead", {}, [el("tr", {}, [el("th", { text: "" }), el("th", { text: "보유일수" }), el("th", { text: "보유량" }), el("th", { text: "하루 소요" })])]), el("tbody", {}, rows)])]),
-      el("ul", { class: "small notice-list" }, [
-        el("li", {}, [el("span", { text: "단계 기준: " }), el("span", { class: "stk-legend" }, [["ok", "적정", "5일분 이상"], ["blue", "관심", "5일 미만"], ["yellow", "주의", "3일 미만"], ["orange", "경계", "2일 미만"], ["red", "심각", "1일 미만"]].map(function (x) {
-          return el("span", { class: "nowrap" }, [el("span", { class: "stk-lv lv-" + x[0], text: x[1] }), " " + x[2]]);
-        }))]),
-        el("li", { text: "대한적십자사 혈액관리본부가 매일 0시 기준으로 공개하는 자료를 새벽에 받아 그대로 보여 줘요." })
-      ]),
-      el("p", { class: "fine" }, ["출처: ", extLink(d.url || "https://www.bloodinfo.net/knrcbs/bi/info/bldHoldSttus.do?mi=1046", "대한적십자사 혈액관리본부 혈액보유현황 ↗", "link")])
-    ]);
   }
   /* 헌혈의집 찾기: searches the built-in list (적십자 open data with phone numbers + 한마음혈액원). Nothing is sent anywhere. */
   function openCenters() {
@@ -3933,16 +3895,10 @@ var Store = (function () {
       ]);
       /* system status: is everything that runs by itself still running? */
       var ago = agoText, stat = statRow;
-      var stockRow = el("div");
       var sys = el("div", { class: "stack op-sys" }, [
-        stockRow,
         stat((+s.near_quota || 0) === 0, "저장 한도 가까운 계정", n(s.near_quota) + "명", "가장 많이 쓴 계정: 한도의 " + Math.round(+s.top_pct || 0) + "%"),
         stat(pct < 80, "DB 용량", mb(s.db_bytes) + "MB", "무료 한도 " + LIMIT + "MB의 " + Math.round(pct) + "%")
       ]);
-      fetch("data/blood-stock.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-        var fresh = d && d.date && (Date.parse(today()) - Date.parse(d.date)) / 864e5 <= 1;
-        stockRow.replaceWith(stat(!!fresh, "혈액 보유량", d && d.date ? (+d.date.slice(5, 7)) + "." + (+d.date.slice(8)) + " 자료" : "없음", d && d.fetched ? "가져온 시각: " + ago(d.fetched) : "자동 수집이 멈췄을 수 있어요."));
-      }).catch(function () { stockRow.replaceWith(stat(false, "혈액 보유량", "확인 못 함")); });
       slot.appendChild(flat("시스템 상태", [sys]));
       slot.appendChild(flat("이용 통계", [
         el("div", { class: "op-hero" }, [el("p", { class: "op-k", text: "총 이용자" }),
@@ -3992,7 +3948,7 @@ var Store = (function () {
           el("div", { class: "field" }, [el("label", { for: "s-abo", text: "혈액형" }), abo]),
           el("div", { class: "field" }, [el("span", { class: "lbl", text: "Rh 음성" }), el("label", { class: "check rh-check", for: "s-rh" }, [rh, el("span", { text: " Rh− (음성)이에요" })])])
         ]),
-        aboOk ? el("p", { class: "fine", text: "혈액형은 첫 화면과 혈액 보유량에 표시돼요. Rh 음성이면 체크하세요." }) : el("p", { class: "fine", text: "혈액형은 건강 정보라서, 설정 → 잠금과 화면에서 건강 정보 처리에 동의하면 고를 수 있어요." }),
+        aboOk ? el("p", { class: "fine", text: "혈액형은 첫 화면에 표시돼요. Rh 음성이면 체크하세요." }) : el("p", { class: "fine", text: "혈액형은 건강 정보라서, 설정 → 잠금과 화면에서 건강 정보 처리에 동의하면 고를 수 있어요." }),
         el("button", { class: "btn primary", type: "button", text: "저장", onclick: async function () {
           st.sex = sex.value; st.height = h.value ? +h.value : ""; st.weight = w.value ? +w.value : "";
           if (aboOk) { st.abo = abo.value; st.rhneg = !!(abo.value && rh.checked); }
