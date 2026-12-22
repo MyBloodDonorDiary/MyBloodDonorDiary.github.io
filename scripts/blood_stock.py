@@ -71,9 +71,40 @@ def main(out):
     print(json.dumps(data, ensure_ascii=False))
 
 
+RELAY = "https://jnipwaxqsignewdrqxhp.supabase.co/functions/v1/blood-stock"
+
+
+def via_seoul(out):
+    """Since 2026-12-21 the Red Cross page refuses overseas servers (GitHub runs in the US).
+    A Supabase edge function in the Seoul region reads the same page and returns the same JSON;
+    check it as strictly as the direct read before keeping it."""
+    req = urllib.request.Request(RELAY, headers={"x-region": "ap-northeast-2", "User-Agent": UA})
+    data = json.loads(urllib.request.urlopen(req, timeout=60).read().decode("utf-8"))
+    if not re.fullmatch(r"20\d{2}-\d{2}-\d{2}", str(data.get("date", ""))):
+        raise ValueError("relay: no date (" + str(data.get("error", ""))[:80] + ")")
+    rbc = data.get("rbc") or {}
+    for k in TYPES:
+        v = rbc.get(k) or {}
+        if not (isinstance(v.get("days"), (int, float)) and 0 <= v["days"] <= 60 and isinstance(v.get("stock"), int) and isinstance(v.get("need"), int) and v["need"] > 0):
+            raise ValueError("relay: implausible " + k)
+        v["level"] = level(v["days"])
+    if abs(sum(rbc[k]["stock"] for k in TYPES[1:]) - rbc["total"]["stock"]) > 5:
+        raise ValueError("relay: totals do not add up")
+    clean = {"date": data["date"], "fetched": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "source": "대한적십자사 혈액관리본부 혈액보유현황", "url": URL,
+             "rbc": {k: {"need": rbc[k]["need"], "stock": rbc[k]["stock"], "days": rbc[k]["days"], "level": rbc[k]["level"]} for k in TYPES}}
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(clean, f, ensure_ascii=False, separators=(",", ":"))
+    print("via Seoul: " + json.dumps(clean, ensure_ascii=False))
+
+
 if __name__ == "__main__":
     try:
         main(sys.argv[1])
-    except Exception as e:  # keep the last good file
-        print("blood stock: " + str(e), file=sys.stderr)
-        sys.exit(1)
+    except Exception as e:
+        print("blood stock (direct): " + str(e), file=sys.stderr)
+        try:
+            via_seoul(sys.argv[1])
+        except Exception as e2:  # keep the last good file
+            print("blood stock (Seoul): " + str(e2), file=sys.stderr)
+            sys.exit(1)
