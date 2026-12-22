@@ -204,5 +204,5 @@ alter default privileges for role postgres in schema public revoke truncate, ref
 -- ===== 2026-12-23 혈액 보유량 기능 제거 =====
 -- The Red Cross site started refusing server (datacenter) access on 2026-12-21, from the US and from Seoul alike.
 -- The blood stock card was removed from the app; edge function blood-stock now only answers 410.
--- public.ext_cache (its cache, RLS on, no anon/authenticated access) is to be dropped:
+-- public.ext_cache (its cache) was dropped the same day:
 --   drop table if exists public.ext_cache;
