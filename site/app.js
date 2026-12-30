@@ -1585,6 +1585,11 @@ var Store = (function () {
   /* ---------- "새로 추가된 기능" notice: shown once per device after an update (not on operator devices) ---------- */
   // add a new entry at the TOP with the next id whenever a user-visible feature ships
   var NEWS = [
+    { id: 16, date: "2026-12-30", items: [
+      "공유 카드: 새 '공유' 탭에서 헌혈 기록을 카드 한 장으로 만들어 저장하거나 카카오톡·인스타 등으로 바로 공유할 수 있어요.",
+      "내 사진을 넣을 수 있고, 사진이 없으면 나의 헌혈 일기 도장이 들어가요. 그날 쓴 일기도 골라서 넣을 수 있어요.",
+      "카드는 이 기기 안에서만 만들어지고, 고른 사진은 어디에도 저장되지 않아요. 헌혈한 곳은 처음엔 꺼 두었어요."
+    ] },
     { id: 15, date: "2026-12-23", items: [
       "대한적십자사 사이트가 12월 21일부터 자동으로 자료를 가져가는 서버 접속을 막아서, 일기 탭의 혈액 보유량 카드를 뺐어요.",
       "대신 '혈액 보유량 ↗' 버튼을 누르면 적십자사 혈액보유현황 페이지가 바로 열려요."
@@ -2241,7 +2246,7 @@ var Store = (function () {
   /* ================================================================
      APP SHELL
      ================================================================ */
-  var TABS = [["log", "일기", "일기"], ["trends", "검사 통계", "검사"], ["time", "예상 시간", "시간"], ["stats", "헌혈 통계", "통계"], ["prefs", "설정", "설정"]];
+  var TABS = [["log", "일기", "일기"], ["share", "공유 카드", "공유"], ["trends", "검사 통계", "검사"], ["time", "예상 시간", "시간"], ["stats", "헌혈 통계", "통계"], ["prefs", "설정", "설정"]];
   function isOpDevice() { return !!(S.local && S.local.op) && S.mode === "cloud" && S.isOperator !== false && !S.guestView; }
   /* operator preview of what everyone else sees: no 운영 tab, no alerts. Memory only, so a reload or lock ends it. */
   function guestBar() {
@@ -2253,7 +2258,7 @@ var Store = (function () {
   function tabsList() { return isOpDevice() ? TABS.concat([["ops", "운영자", "운영"]]) : TABS; }
   function buildShell() {
     var app = clear($("app"));
-    var nav = el("nav", { class: "tabs" + (tabsList().length > 5 ? " six" : ""), role: "tablist", "aria-label": "화면" }, tabsList().map(function (t) {
+    var nav = el("nav", { class: "tabs" + (tabsList().length > 6 ? " seven" : tabsList().length > 5 ? " six" : ""), role: "tablist", "aria-label": "화면" }, tabsList().map(function (t) {
       return el("button", { class: "tab", role: "tab", id: "tab-" + t[0], "aria-selected": S.tab === t[0] ? "true" : "false", "aria-label": t[1], onclick: function () { go(t[0]); } }, [el("span", { class: "tl", text: t[1] }), el("span", { class: "ts", "aria-hidden": "true", text: t[2] || t[1] })]);
     }));
     var lockIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -2314,6 +2319,7 @@ var Store = (function () {
     if (S.tab === "log") { if (force || !S.dirty) renderLog(); else { renderBanner(); renderCalendar(); } }
     else if (S.tab === "trends") renderTrends();
     else if (S.tab === "stats") renderStats();
+    else if (S.tab === "share") renderShare();
     else if (S.tab === "time") renderTime();
     else if (S.tab === "prefs") renderSettings();
     else if (S.tab === "ops") renderOps();
@@ -3633,6 +3639,221 @@ var Store = (function () {
   /* ================================================================
      STATS
      ================================================================ */
+  /* ================================================================
+     공유 카드: a donation summary drawn on a canvas, only on this device.
+     Nothing is uploaded; a picked photo stays in memory and is not saved.
+     ================================================================ */
+  var CARD = (function () {
+    var W = 1080, H = 1350, RED = "#c0243a", INK = "#1a1e2b", INK2 = "#5b6476", PAPER = "#fbf8f4";
+    var TC = { whole: "#c0243a", plasma: "#b07200", platelet: "#2c5ea8", multi: "#1b7468" };
+    var F = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
+    var MSGS = [
+      "오늘 나눈 한 팩이 누군가에게는 다시 걷는 내일이 됩니다",
+      "내 팔에서 시작된 따뜻함이 이름 모를 누군가의 하루를 지켜 주기를",
+      "얼굴도 이름도 모르지만, 당신의 내일을 응원하는 마음으로 왔어요",
+      "누군가의 수술실 불이 꺼지지 않도록, 내 몫의 생명을 보탰어요",
+      "작은 반창고 하나, 누군가에게는 다시 시작할 이유",
+      "나눌 수 있을 만큼 건강하다는 것, 그것도 감사한 일이에요"
+    ];
+    function font(w, px) { return w + " " + px + "px " + F; }
+    function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+    function md(d) { return (+d.slice(5, 7)) + "월 " + (+d.slice(8, 10)) + "일"; }
+    function mark(c, x, y, h, fill, ink) {
+      var k = h / 160; c.save(); c.translate(x, y); c.scale(k, k); c.fillStyle = fill;
+      c.beginPath(); c.moveTo(66, 6); c.bezierCurveTo(66, 6, 14, 66, 14, 102); c.bezierCurveTo(14, 132, 37, 154, 66, 154);
+      c.bezierCurveTo(95, 154, 118, 132, 118, 102); c.bezierCurveTo(118, 66, 66, 6, 66, 6); c.closePath(); c.fill();
+      c.strokeStyle = ink || "#fff"; c.lineWidth = 8; c.lineCap = "round";
+      c.beginPath(); c.moveTo(40, 96); c.lineTo(92, 96); c.moveTo(40, 112); c.lineTo(92, 112); c.moveTo(40, 128); c.lineTo(78, 128); c.stroke();
+      c.fillStyle = ink || "#fff"; c.beginPath(); c.moveTo(86, 62); c.lineTo(86, 86); c.lineTo(94, 79); c.lineTo(102, 86); c.lineTo(102, 62); c.closePath(); c.fill();
+      c.restore();
+    }
+    // lines of at most maxW; Korean has spaces between words, long words break by character
+    function wrap(c, text, maxW, lines) {
+      var out = [], cur = "";
+      String(text).replace(/\s+/g, " ").trim().split(" ").forEach(function (w) {
+        var t = cur ? cur + " " + w : w;
+        if (c.measureText(t).width <= maxW) { cur = t; return; }
+        if (cur) out.push(cur);
+        cur = "";
+        w.split("").forEach(function (ch) { if (c.measureText(cur + ch).width > maxW) { out.push(cur); cur = ch; } else cur += ch; });
+      });
+      if (cur) out.push(cur);
+      if (out.length > lines) { out = out.slice(0, lines); var l = out[lines - 1]; while (l && c.measureText(l + "…").width > maxW) l = l.slice(0, -1); out[lines - 1] = l + "…"; }
+      return out;
+    }
+    function footer(c, y) {
+      c.strokeStyle = "rgba(26,30,43,.14)"; c.lineWidth = 2; c.beginPath(); c.moveTo(80, y); c.lineTo(W - 80, y); c.stroke();
+      mark(c, 80, y + 34, 62, RED);
+      c.fillStyle = INK; c.font = font(800, 38); c.fillText("나의 헌혈 일기", 148, y + 76);
+      c.fillStyle = INK2; c.font = font(500, 24); c.fillText("헌혈 기록을 쉽고 안전하게 · 무료", 150, y + 110);
+      c.textAlign = "right"; c.font = font(600, 24); c.fillText("myblooddonordiary.github.io", W - 80, y + 110); c.textAlign = "left";
+    }
+    function pills(c, x, y, counts, maxW) {
+      var cx = x, cy = y, h = 58;
+      ["whole", "plasma", "platelet", "multi"].forEach(function (k) {
+        var n = counts[k] || 0; if (!n) return;
+        c.font = font(700, 28); var label = C.TYPES[k].label + " " + n + "회", w = c.measureText(label).width + 64;
+        if (cx + w > x + maxW) { cx = x; cy += h + 14; }
+        rr(c, cx, cy, w, h, h / 2); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "rgba(26,30,43,.12)"; c.lineWidth = 2; c.stroke();
+        c.beginPath(); c.arc(cx + 28, cy + h / 2, 9, 0, 7); c.fillStyle = TC[k]; c.fill();
+        c.fillStyle = INK; c.textBaseline = "middle"; c.fillText(label, cx + 46, cy + h / 2 + 1); c.textBaseline = "alphabetic";
+        cx += w + 12;
+      });
+      return cy + h;
+    }
+    function cover(c, img, x, y, w, h) { var s = Math.max(w / img.width, h / img.height); c.drawImage(img, x + (w - img.width * s) / 2, y + (h - img.height * s) / 2, img.width * s, img.height * s); }
+    // no photo: a stamp with the app's mark and name around the ring
+    function stamp(c, d, px, py, pw, ph) {
+      c.fillStyle = "#f3ece3"; c.fillRect(px, py, pw, ph);
+      c.setLineDash([14, 12]); c.strokeStyle = "rgba(192,36,58,.35)"; c.lineWidth = 3; rr(c, px + 28, py + 28, pw - 56, ph - 56, 28); c.stroke(); c.setLineDash([]);
+      var below = d.showInfo ? 36 : 0, R = Math.min(240, (ph - 120 - below) / 2);
+      c.save(); c.translate(px + pw / 2, py + 56 + R + (ph - 112 - below - 2 * R) / 2); c.rotate(-0.1);
+      c.strokeStyle = RED; c.fillStyle = RED;
+      var k = R / 240;   // everything inside scales with the stamp
+      c.lineWidth = 10 * k; c.beginPath(); c.arc(0, 0, R, 0, 7); c.stroke();
+      c.lineWidth = 4 * k; c.beginPath(); c.arc(0, 0, R - 62 * k, 0, 7); c.stroke();
+      // ring text: the app's name along the top, its English name along the bottom, both read left to right
+      var rad = R - 32 * k;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      function arc(text, px2, top, gap) {
+        c.font = font(800, Math.round(px2 * k));
+        var ws = text.split("").map(function (ch) { return c.measureText(ch).width + gap * k; }), span = ws.reduce(function (a, b) { return a + b; }, 0) / rad, a = -span / 2;
+        text.split("").forEach(function (ch, i) {
+          var m = a + ws[i] / 2 / rad;
+          c.save(); if (top) { c.rotate(m); c.translate(0, -rad); } else { c.rotate(-m); c.translate(0, rad); } c.fillText(ch, 0, 0); c.restore();
+          a += ws[i] / rad;
+        });
+      }
+      arc("나의 헌혈 일기", 34, true, 10);
+      arc("MY BLOOD DONOR DIARY", 22, false, 5);
+      [-1, 1].forEach(function (sd) { c.beginPath(); c.arc(sd * rad, 0, 5 * k, 0, 7); c.fill(); });
+      c.textBaseline = "alphabetic";
+      mark(c, -24 * k, -150 * k, 58 * k, RED);
+      c.font = font(900, Math.round(118 * k)); c.fillText(String(d.n), 0, 38 * k);
+      c.font = font(800, Math.round(34 * k)); c.fillText("번째 나눔", 0, 86 * k);
+      if (d.date) { c.font = font(700, Math.round(23 * k)); c.fillText(d.date.replace(/-/g, "."), 0, 122 * k); }
+      c.restore();
+      if (d.showInfo) { c.fillStyle = INK2; c.font = font(700, 28); c.textAlign = "right"; c.fillText(C.TYPES[d.type].label + (d.showPlace && d.place ? " · " + d.place : ""), px + pw - 64, py + ph - 58, pw - 128); }
+      c.textAlign = "left";
+    }
+    function draw(canvas, d, show) {
+      canvas.width = W; canvas.height = H;
+      var c = canvas.getContext("2d");
+      c.fillStyle = PAPER; c.fillRect(0, 0, W, H);
+      var diary = show.diary && d.note ? d.note : "";
+      var px = 56, py = 56, pw = W - 112, ph = diary ? 560 : 680;
+      c.save(); rr(c, px, py, pw, ph, 44); c.clip();
+      if (d.photo) {
+        cover(c, d.photo, px, py, pw, ph);
+        var g = c.createLinearGradient(0, py + ph - 260, 0, py + ph); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.55)");
+        c.fillStyle = g; c.fillRect(px, py + ph - 260, pw, 260);
+      } else { d.showInfo = show.info; d.showPlace = show.place; stamp(c, d, px, py, pw, ph); }
+      c.restore();
+      if (show.info && d.photo) {
+        c.font = font(700, 28); var t = md(d.date) + " · " + C.TYPES[d.type].label + (show.place && d.place ? " · " + d.place : "");
+        var tw = Math.min(pw - 64, c.measureText(t).width + 56);
+        rr(c, px + 32, py + ph - 92, tw, 60, 30); c.fillStyle = d.photo ? "rgba(255,255,255,.92)" : "#fff"; c.fill();
+        c.fillStyle = INK; c.textBaseline = "middle"; c.fillText(t, px + 60, py + ph - 61, tw - 56); c.textBaseline = "alphabetic";
+      }
+      var y = py + ph + 92;
+      c.fillStyle = RED; c.font = font(800, 30); c.fillText(show.nick && d.nick ? d.nick + "님의 헌혈" : "나의 헌혈", 80, y);
+      c.fillStyle = INK; c.font = font(900, 132); var nW = c.measureText(String(d.n)).width; c.fillText(String(d.n), 74, y + 130);
+      c.font = font(800, 56); c.fillText("번째", 74 + nW + 16, y + 130);
+      var ky = show.kinds ? pills(c, 80, y + 162, d.counts, W - 160) : y + 150;
+      var room = H - 190 - (ky + 20);
+      if (diary) {
+        c.font = font(500, 30); var ls = wrap(c, diary, W - 220, Math.max(1, Math.min(4, Math.floor((room - 40) / 44))));
+        var bh = ls.length * 44 + 44;
+        rr(c, 80, ky + 24, W - 160, bh, 24); c.fillStyle = "#fff"; c.fill();
+        c.fillStyle = RED; c.fillRect(80, ky + 24, 8, bh);
+        c.fillStyle = INK; ls.forEach(function (l, i) { c.fillText(l, 120, ky + 24 + 52 + i * 44); });
+      } else if (show.msg && d.msg) {
+        c.font = font(600, 32); c.fillStyle = INK2;
+        wrap(c, d.msg, W - 160, 2).forEach(function (l, i) { c.fillText(l, 80, ky + 60 + i * 46); });
+      }
+      footer(c, H - 168);
+    }
+    return { draw: draw, MSGS: MSGS, W: W, H: H };
+  })();
+
+  function renderShare() {
+    var v = clear($("view"));
+    var list = C.donations(S.days, today());
+    v.appendChild(el("div", { class: "panel stack" }, [
+      el("h2", { text: "헌혈 공유 카드" }),
+      el("p", { class: "small muted", text: "헌혈 기록을 카드 한 장으로 만들어 SNS에 올려 보세요. 카드는 이 기기 안에서만 만들어지고, 고른 사진도 어디에도 저장되지 않아요." })
+    ]));
+    if (!list.length) { v.appendChild(el("div", { class: "panel" }, [el("p", { text: "헌혈을 기록하면 카드를 만들 수 있어요. 일기 탭에서 날짜를 눌러 헌혈을 기록해 보세요." })])); return; }
+    var st = S.share = S.share || { idx: list.length - 1, photo: null, show: { nick: true, kinds: true, info: true, place: false, diary: false, msg: true }, msg: Math.floor(Math.random() * CARD.MSGS.length) };
+    if (st.idx >= list.length) st.idx = list.length - 1;
+    var canvas = el("canvas", { class: "share-canvas", width: String(CARD.W), height: String(CARD.H), role: "img", "aria-label": "공유 카드 미리보기" });
+    function data() {
+      var x = list[st.idx], counts = { whole: 0, plasma: 0, platelet: 0, multi: 0 };
+      list.slice(0, st.idx + 1).forEach(function (y) { counts[y.type]++; });
+      return { n: st.idx + 1, date: x.date, type: x.type, place: (x.rec.don && x.rec.don.place) || "", note: (x.rec.note || "").trim(),
+        counts: counts, nick: (S.settings && S.settings.nick) || S.local.nick || "", photo: st.photo, msg: CARD.MSGS[st.msg] };
+    }
+    function redraw() { CARD.draw(canvas, data(), st.show); syncChecks(); }
+    var sel = el("select", { id: "sh-don", onchange: function () { st.idx = +sel.value; if (!data().note) st.show.diary = false; redraw(); } },
+      list.map(function (x, i) { return el("option", { value: String(i), text: (i + 1) + "번째 · " + fmtLong(x.date) + " " + C.TYPES[x.type].label }); }).reverse());
+    sel.value = String(st.idx);
+    var file = el("input", { type: "file", accept: "image/*", id: "sh-photo", hidden: true, onchange: function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      var url = URL.createObjectURL(f), img = new Image();
+      img.onload = function () { st.photo = img; URL.revokeObjectURL(url); redraw(); };
+      img.onerror = function () { URL.revokeObjectURL(url); toast("이 사진은 열 수 없어요."); };
+      img.src = url; file.value = "";
+    } });
+    var checks = {};
+    function check(k, label) {
+      var cb = el("input", { type: "checkbox", id: "sh-" + k, onchange: function () { st.show[k] = cb.checked; redraw(); } });
+      checks[k] = { cb: cb, row: el("label", { class: "check", for: "sh-" + k }, [cb, el("span", { text: " " + label })]) };
+      return checks[k].row;
+    }
+    var msgLine = el("p", { class: "small sh-msg" });
+    var diaryHint = el("p", { class: "fine" });
+    var placeHint = el("p", { class: "fine", text: "사는 곳을 짐작할 수 있어서 처음엔 꺼 두었어요." });
+    function syncChecks() {
+      var d = data();
+      Object.keys(checks).forEach(function (k) { checks[k].cb.checked = !!st.show[k]; });
+      checks.place.cb.disabled = !d.place || !st.show.info; checks.place.row.classList.toggle("off", checks.place.cb.disabled);
+      placeHint.textContent = !d.place ? "이날은 헌혈한 곳이 적혀 있지 않아요." : "사는 곳을 짐작할 수 있어서 처음엔 꺼 두었어요.";
+      checks.diary.cb.disabled = !d.note; checks.diary.row.classList.toggle("off", !d.note);
+      diaryHint.textContent = d.note ? (st.show.diary ? "일기를 넣으면 한마디 대신 들어가고, 길면 앞부분만 보여요." : "") : "이날은 적은 일기가 없어요.";
+      checks.msg.cb.disabled = st.show.diary && !!d.note; checks.msg.row.classList.toggle("off", checks.msg.cb.disabled);
+      msgLine.textContent = "“" + d.msg + "”";
+      photoBtn.textContent = st.photo ? "다른 사진 고르기" : "사진 넣기";
+      noPhoto.hidden = !st.photo;
+    }
+    var photoBtn = el("label", { class: "btn", for: "sh-photo", text: "사진 넣기" });
+    var noPhoto = el("button", { class: "btn", type: "button", text: "사진 빼기", onclick: function () { st.photo = null; redraw(); } });
+    function blob() { return new Promise(function (ok) { canvas.toBlob(ok, "image/png"); }); }
+    var fname = function () { return "나의헌혈일기-" + data().date + ".png"; };
+    async function save() {
+      var b = await blob(); var a = el("a", { href: URL.createObjectURL(b), download: fname() });
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast("이미지를 저장했어요.");
+    }
+    async function share() {
+      var b = await blob(), f = new File([b], fname(), { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) {
+        try { await navigator.share({ files: [f], text: "나의 헌혈 일기 · myblooddonordiary.github.io" }); } catch (e) { /* cancelled */ }
+      } else save();
+    }
+    v.appendChild(el("div", { class: "share-wrap" }, [
+      el("div", { class: "share-prev" }, [canvas]),
+      el("div", { class: "panel stack share-ctl" }, [
+        el("div", { class: "field" }, [el("label", { for: "sh-don", text: "어떤 헌혈로 만들까요?" }), sel]),
+        el("div", { class: "row" }, [photoBtn, noPhoto, file]),
+        el("p", { class: "fine", text: "사진이 없으면 나의 헌혈 일기 도장이 들어가요." }),
+        el("div", { class: "stack tight" }, [check("nick", "닉네임"), check("info", "날짜·헌혈 종류"), check("place", "헌혈한 곳 (헌혈의집 이름)"), placeHint, check("kinds", "종류별 횟수"), check("diary", "이날 쓴 일기"), diaryHint, check("msg", "한마디")]),
+        el("div", { class: "row sh-msgrow" }, [msgLine, el("button", { class: "btn small", type: "button", text: "다른 문구 ↻", onclick: function () { st.msg = (st.msg + 1 + Math.floor(Math.random() * (CARD.MSGS.length - 1))) % CARD.MSGS.length; redraw(); } })]),
+        el("div", { class: "row" }, [el("button", { class: "btn primary", type: "button", text: "이미지 저장", onclick: save }), el("button", { class: "btn", type: "button", text: "공유하기", onclick: share })])
+      ])
+    ]));
+    redraw();
+  }
+
   function renderStats() {
     var v = clear($("view"));
     var list = C.donations(S.days, today());
