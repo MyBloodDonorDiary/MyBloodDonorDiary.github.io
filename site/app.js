@@ -4678,6 +4678,42 @@ var Store = (function () {
       Store.Auth.signIn().catch(function () { toast("로그인을 시작하지 못했습니다. 비공개 창이 아닌 일반 창에서 열어 주세요."); boot(); });
     } });
   }
+  // a look inside before choosing: real screens of the app (demo data), so a first-time visitor knows what it is
+  function tourStrip() {
+    var slides = [
+      ["home", "다음 헌혈 가능일과 맞춤 안내", "법정 간격·연간 한도를 따져 다음 날짜를 알려 주고, 예약·회복 안내를 띄워요."],
+      ["calendar", "달력으로 한눈에", "헌혈한 날, 예약한 날, 헌혈 가능한 날이 달력에 표시돼요."],
+      ["record", "헌혈 일기와 사진", "그날의 일기와 사진, 헌혈 종류·장소·채혈 시간을 함께 적어요."],
+      ["trends", "검사 수치 변화", "혈소판·헤모글로빈 등 검사 결과가 쌓이면 그래프로 보여 줘요."],
+      ["estimate", "성분헌혈 예상 시간", "내 검사 수치와 기록으로 트리마·아미커스 채혈 시간을 미리 계산해요."],
+      ["medal", "헌혈 통계와 유공장", "누적 횟수, 연도별 헌혈, 다음 유공장까지 남은 횟수를 봐요."],
+      ["card", "헌혈 공유 카드", "내 헌혈 기록을 카드 한 장으로 만들어 SNS에 자랑해요."]
+    ];
+    var strip = el("div", { class: "tour", tabindex: "0", "aria-label": "앱 화면 미리 보기 (옆으로 넘기기)" }, slides.map(function (x, i) {
+      return el("figure", { class: "tour-s" }, [
+        el("img", { src: "tour/" + x[0] + ".webp", class: x[0] === "card" ? "fit" : null, alt: x[1] + " 화면 예시", loading: i < 2 ? "eager" : "lazy", width: "640", height: x[0] === "card" ? "800" : "896" }),
+        el("figcaption", {}, [el("strong", { text: x[1] }), el("span", { text: x[2] })])
+      ]);
+    }));
+    function move(d) { var w = strip.firstChild ? strip.firstChild.getBoundingClientRect().width + 12 : 240; strip.scrollBy({ left: d * w, behavior: "smooth" }); }
+    strip.addEventListener("keydown", function (e) { if (e.key === "ArrowRight") { move(1); e.preventDefault(); } if (e.key === "ArrowLeft") { move(-1); e.preventDefault(); } });
+    return el("section", { class: "stack tight tour-wrap" }, [
+      el("div", { class: "tour-head" }, [
+        el("h2", { text: "어떤 앱인지 먼저 둘러보세요" }),
+        el("div", { class: "row tight" }, [
+          el("button", { class: "btn small", type: "button", "aria-label": "이전 화면", text: "‹", onclick: function () { move(-1); } }),
+          el("button", { class: "btn small", type: "button", "aria-label": "다음 화면", text: "›", onclick: function () { move(1); } })
+        ])
+      ]),
+      strip,
+      el("p", { class: "fine", text: "예시 기록으로 찍은 실제 화면이에요. 옆으로 넘겨 보세요." }),
+      el("ul", { class: "tour-pts" }, [
+        el("li", { text: "무료 · 광고 없음 · 개인이 비영리로 만든 앱" }),
+        el("li", { text: "기록은 내 기기에서 암호화돼서 운영자도 볼 수 없어요" }),
+        el("li", { text: "로그인 없이 이 기기에만 써도 돼요" })
+      ])
+    ]);
+  }
   // first visit on this device: sync with Google, or keep everything on this device only
   function screenStart(note) {
     showLock(el("div", { class: "stack" }, [
@@ -4690,7 +4726,8 @@ var Store = (function () {
       el("div", { class: "stack tight" }, [
         el("button", { class: "btn block", type: "button", text: "로그인 없이 이 기기에만", onclick: function () { S.startLocal = true; boot(); } }),
         el("p", { class: "fine", text: Store.sandbox ? "테스트 페이지는 서버로 아무것도 보내지 않고, 이용자 수에도 들어가지 않아요." : "기록은 서버로 보내지 않습니다. 이용자 수를 세는 시작 신호만 처음 한 번 보내며, 이때 접속 IP가 서버 업체 기록에 남습니다. 다른 기기로는 백업 파일로 옮기고, 나중에 설정에서 동기화를 켤 수 있습니다." })
-      ])
+      ]),
+      Store.sandbox ? null : tourStrip()
     ]));
   }
   // this device syncs with Google but the sign-in has ended: never fall back to device-only silently

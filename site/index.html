@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-0iindvt6jBo3IlR5JhUIWqh1gWG1l6LsExZt6o3anf8='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-LGX5rSz6X1FwDR/o5frCzf/BCEm2lI1mJlZV9FmSArM='; img-src 'self' blob: data:; connect-src 'self' https://jnipwaxqsignewdrqxhp.supabase.co; frame-src 'self'; worker-src 'none'; manifest-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111319" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -269,6 +269,15 @@ output.code { word-break: keep-all; }
 .code { font-family: var(--font-num); font-size: 1.05rem; letter-spacing: 0.06em; background: var(--surface-2); padding: 10px 12px; border-radius: 9px; user-select: all; word-break: break-all; flex: 1; min-width: 0; }
 
 /* lock */
+.lock-card { min-width: 0; } #lock { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.tour-wrap { min-width: 0; max-width: 100%; margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.tour-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .tour-head h2 { font-size: 1.05rem; margin: 0; }
+.tour { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 10px; margin: 0 -2px; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.tour-s { flex: 0 0 78%; min-width: 0; margin: 0; scroll-snap-align: start; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+.tour-s img { display: block; width: 100%; height: auto; aspect-ratio: 640 / 896; object-fit: cover; object-position: top; background: var(--bg); }
+.tour-s img.fit { object-fit: contain; background: #fbf8f4; }
+.tour-s figcaption { padding: 10px 12px 12px; display: grid; gap: 2px; font-size: .86rem; color: var(--ink-2); line-height: 1.45; } .tour-s figcaption strong { color: var(--ink); font-size: .95rem; }
+.tour-pts { margin: 0; padding-left: 1.1em; font-size: .88rem; color: var(--ink-2); display: grid; gap: 2px; }
 #lock { min-height: calc(100% - 40px); display: grid; place-items: start center; padding-top: 6vh; }
 .lock-card { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; }
 .lock-brand { font-weight: 700; color: var(--ink-2); display: flex; align-items: center; font-size: 0.9rem; }
@@ -637,6 +646,6 @@ input[type="date"], input[type="time"] { width: 100%; min-width: 0; background: 
 </noscript>
 <div id="app" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="app.js?v=adcb3e6587" defer></script>
+<script src="app.js?v=944e782779" defer></script>
 </body>
 </html>
