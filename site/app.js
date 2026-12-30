@@ -3685,7 +3685,7 @@ var Store = (function () {
       c.strokeStyle = "rgba(26,30,43,.14)"; c.lineWidth = 2; c.beginPath(); c.moveTo(80, y); c.lineTo(W - 80, y); c.stroke();
       mark(c, 80, y + 34, 62, RED);
       c.fillStyle = INK; c.font = font(800, 38); c.fillText("나의 헌혈 일기", 148, y + 76);
-      c.fillStyle = INK2; c.font = font(500, 24); c.fillText("헌혈 기록을 쉽고 안전하게 · 무료", 150, y + 110);
+      c.fillStyle = INK2; c.font = font(500, 24); c.fillText("헌혈 기록을 쉽고 안전하게, 무료로", 150, y + 110);
       c.textAlign = "right"; c.font = font(600, 24); c.fillText("myblooddonordiary.github.io", W - 80, y + 110); c.textAlign = "left";
     }
     function pills(c, x, y, counts, maxW) {
